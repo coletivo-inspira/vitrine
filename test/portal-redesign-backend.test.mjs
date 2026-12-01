@@ -1515,6 +1515,58 @@ test('RBAC por vitrine protege a equipe e registra alterações no banco', async
   )), { code: '42501' });
 });
 
+test('Viewer só consulta; editor altera o rascunho, mas não publica nem cadastra domínio', async (t) => {
+  const db = await setupPgliteWithMigrations();
+  t.after(() => db.close());
+  const VIEWER = '10000000-0000-0000-0000-000000000004';
+  await db.query('insert into auth.users (id) values ($1)', [VIEWER]);
+  await db.query(
+    "insert into public.sites (id, owner_user_id, slug, name) values ($1, $2, 'papeis-a', 'Papéis A')",
+    [SITE_A, USER_A]
+  );
+  await db.query("insert into public.drafts (site_id, content) values ($1, '{\"v\":0}')", [SITE_A]);
+  await db.query(
+    "insert into public.publications (site_id, slug, revision, status, artifact_hash, menu) values ($1, 'papeis-a', 1, 'active', $2, $3)",
+    [SITE_A, 'c'.repeat(64), JSON.stringify({
+      slug: 'papeis-a', template: 'pizzeria-v1', schemaVersion: 1, currency: 'BRL',
+      categories: [], items: [{ id: 'item', name: 'Item', priceCents: 100 }]
+    })]
+  );
+  await asRole(db, USER_A, async () => {
+    await db.query("select public.set_showcase_member($1, $2, 'editor')", [SITE_A, USER_B]);
+    await db.query("select public.set_showcase_member($1, $2, 'viewer')", [SITE_A, VIEWER]);
+  }, 'authenticated', true);
+
+  const updateDraft = (user, value) => asRole(db, user, () => db.query(
+    'update public.drafts set content = $2 where site_id = $1', [SITE_A, JSON.stringify({ v: value })]
+  ), 'authenticated', true);
+  const publish = (user) => asRole(db, user, () => db.query(
+    'update public.publications set revision = revision + 1 where site_id = $1', [SITE_A]
+  ), 'authenticated', true);
+  const addDomain = (user, hostname) => asRole(db, user, () => db.query(
+    'insert into public.custom_domains (site_id, hostname, is_apex, cname_target) values ($1, $2, false, $3)',
+    [SITE_A, hostname, 'vitrine.inspira.dev.br']
+  ));
+
+  const viewerDraft = await asRole(db, VIEWER, () => db.query('select content from public.drafts where site_id = $1', [SITE_A]));
+  assert.deepEqual(viewerDraft.rows, [{ content: { v: 0 } }]);
+  assert.equal((await updateDraft(VIEWER, 1)).affectedRows, 0);
+  assert.equal((await publish(VIEWER)).affectedRows, 0);
+  await assert.rejects(() => addDomain(VIEWER, 'viewer.example.com'), { code: '42501' });
+
+  assert.equal((await updateDraft(USER_B, 2)).affectedRows, 1);
+  assert.equal((await publish(USER_B)).affectedRows, 0);
+  await assert.rejects(() => addDomain(USER_B, 'editor.example.com'), { code: '42501' });
+
+  assert.equal((await publish(USER_A)).affectedRows, 1);
+  await addDomain(USER_A, 'dono.example.com');
+
+  const state = await db.query(
+    'select d.content, p.revision from public.drafts d join public.publications p using (site_id) where d.site_id = $1', [SITE_A]
+  );
+  assert.deepEqual(state.rows, [{ content: { v: 2 }, revision: 2 }]);
+});
+
 
 test('CMS publica uma revisão consistente e mantém rascunhos privados', async (t) => {
   const db = await setupPgliteWithMigrations();
