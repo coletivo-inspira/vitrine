@@ -160,3 +160,25 @@ Para respeitar o isolamento de arquivos e a sequência de entrega definida no pl
    - Entrega a coleta pública em lote (`POST /api/events` via `navigator.sendBeacon` validando contra a publicação ativa em `publications`), contadores diários/horários agregados em `site_metrics_daily` via função `security definer` com retenção de 13 meses, aviso de privacidade no rodapé da vitrine pública, rota `GET /api/sites/:id/insights?period=7d|30d|90d` para membros da vitrine, aba **Insights** no portal (cards de resumo, rankings, gráficos em SVG/CSS próprios e frases automáticas de variação semanal) e card de destaque da semana no painel inicial.
 5. **PR (d) — QA Visual, Acessibilidade e Regressão (`test/`, validação `wrangler deploy --dry-run` e evidências desktop/mobile claro/escuro):**
    - Verifica todas as correções de `AUD-001` a `AUD-010`, garante zero regressão em `AUD-010` (marketing sem vidro), valida contraste WCAG AA, navegação por teclado, fallbacks de transparência/movimento reduzido e suíte completa `npm test`.
+
+---
+
+## 5. Status de verificação
+
+**Data:** 2026-12-01, na reconciliação das issues abertas ([spec 023](../specs/023-reconciliacao-issues/auditoria-issues.md)).
+**Comandos:** com Node 24 (`package.json` exige `>=24.12.0 <25`), `npm test` passou com 742 testes e nenhuma falha, `npm run build` gerou `dist/` e `npx --yes wrangler@4.158.0 deploy --dry-run` leu 218 arquivos de `dist/` e terminou sem erro (Worker com 855,23 KiB, 201,02 KiB em gzip). Sem deploy remoto.
+
+| ID | Status | Evidência no código | Teste |
+| --- | --- | --- | --- |
+| `AUD-001` | Corrigido | `web/portal/portal.css` esconde `.brand-logo-dark` no claro e `.brand-logo-light` no escuro com seletores `.brand …` de mesma especificidade | `test/portal-redesign-qa.test.mjs` |
+| `AUD-002` | Corrigido | App shell, Início, perfil, interesses e pedidos de customização em `web/portal/`; rotas `/api/profile` e `/api/customization-requests` | `test/portal-redesign-backend.test.mjs`, `test/portal-shell-wizard.test.mjs` |
+| `AUD-003` | Corrigido | Área de atuação e modelo na criação; a área depois passou para Configurações > Atendimento (spec 020) | `test/portal-shell-wizard.test.mjs` |
+| `AUD-004` | Corrigido | Catálogo por componentes (`products-v1`, `booking-v1`, `quote-v1`) e migração de `pizzeria-v1` sem perda | `test/portal-redesign-backend.test.mjs`, `test/storefront-staged-flow.test.mjs` |
+| `AUD-005` | Corrigido | Barra de ações fixa, abas do editor e planilha CSV (`web/portal/csv-catalog.js`, modelos com BOM) | `test/csv-catalog.test.mjs`, `test/portal-redesign-qa.test.mjs` |
+| `AUD-006` | Corrigido | Tokens Liquid Glass com fallback `prefers-reduced-transparency`; nenhum `#4285F4` em `portal.css` | `test/portal-redesign-qa.test.mjs` |
+| `AUD-007` | Corrigido; rótulos sem teste | Alvos de 44 px em `.icon-button` e `.menu-item`; `web/portal/editor.js` usa `aria-label` e `<label>` nos campos, mas nenhum teste verifica os rótulos (ver [novas issues](../specs/023-reconciliacao-issues/novas-issues.md)) | `test/portal-inicio-vitrines.test.mjs` |
+| `AUD-008` | Corrigido | `web/404.html` carrega `theme.js`, usa `vitrine-icon.svg`, o par de logos claro e escuro e `skip-link` | `test/portal-redesign-qa.test.mjs`, `test/marketing-build.test.mjs` |
+| `AUD-009` | Corrigido | Fluxo público em etapas com renderizador compartilhado (`web/assets/storefront-renderer.mjs`); `theme.js` atualiza o `theme-color` em tempo de execução | `test/storefront-staged-flow.test.mjs` |
+| `AUD-010` | Sem regressão; resíduo baixo | `web/styles.css` segue sem vidro fora do `.site-header` e a página tem atalho para o painel. A regra antiga `.brand img{width:32px;height:32px}` continua no `@media (max-width: 800px)`, neutralizada por `.brand .brand-logo`; a limpeza está em [novas issues](../specs/023-reconciliacao-issues/novas-issues.md) | `test/portal-redesign-qa.test.mjs` |
+
+Contraste WCAG AA e navegação por teclado foram conferidos por contratos de CSS e marcação nos testes acima; não houve nova rodada de capturas em 1440 e 390 px nesta verificação.
