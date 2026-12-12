@@ -35,6 +35,7 @@ import { PAYMENT_LINK_ICON_PATH, PAYMENT_LINK_NOTICE, publicPaymentLink } from '
 import { storefrontPaletteOf } from './storefront-palettes.mjs';
 import { PAYMENT_METHODS, deliveryFeeFor, deliveryPlatformLinks, deliverySearchArea, describePayment } from './delivery.mjs';
 import { renderAddressMap } from './address-map.mjs';
+import { showItemConfiguration } from './item-configuration.mjs';
 import { mapsPointLink } from './geo.mjs';
 import {
   defaultItemChoice,
@@ -155,6 +156,15 @@ export class StorefrontRenderer {
   /** Escolha de tamanho, meio a meio e adicional do item (padrão quando a pessoa não mexeu). */
   getItemChoice(item) {
     return resolveItemChoice(item, this.itemChoices.get(item?.id) ?? defaultItemChoice(item), this.getAllActiveItems());
+  }
+
+  usesCartFlow() {
+    return Boolean(this.options.cartFlow);
+  }
+
+  canConfigureItem(item) {
+    return this.usesCartFlow() && this.getItemPriceMode(item) === 'fixed' &&
+      this.isSelectable(item) && hasItemOptions(item);
   }
 
   setItemChoice(item, patch) {
@@ -568,11 +578,18 @@ export class StorefrontRenderer {
     return selection;
   }
 
-  /** Restaura uma seleção salva; itens que saíram da vitrine ou mudaram de modalidade são descartados. */
-  restoreSelection(saved) {
+  getPersistableChoices() {
+    return Object.fromEntries(this.getSelectedEntries()
+      .filter(({ item }) => this.canConfigureItem(item) && this.itemChoices.has(item.id))
+      .map(({ item }) => [String(item.id), this.itemChoices.get(item.id)]));
+  }
+
+  /** Restaura quantidades e revalida as opções nos itens publicados. */
+  restoreSelection(saved, choices) {
     const result = { restored: 0, discarded: 0 };
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return result;
-    const byId = new Map(this.getAllActiveItems().map((item) => [String(item.id), item]));
+    const allItems = this.getAllActiveItems();
+    const byId = new Map(allItems.map((item) => [String(item.id), item]));
     for (const [id, rawQty] of Object.entries(saved)) {
       const item = byId.get(id);
       const qty = Number.isSafeInteger(rawQty) ? rawQty : 0;
@@ -585,6 +602,11 @@ export class StorefrontRenderer {
       }
       if (next > 0) {
         this.cart.set(item.id, next);
+        const savedChoice = choices && Object.hasOwn(choices, id) ? choices[id] : null;
+        if (savedChoice && this.canConfigureItem(item)) {
+          const { sizeId, halfWith, extraId } = resolveItemChoice(item, savedChoice, allItems);
+          this.itemChoices.set(item.id, { sizeId, halfWith, extraId });
+        }
         result.restored += 1;
       } else {
         result.discarded += 1;
@@ -596,6 +618,7 @@ export class StorefrontRenderer {
   removeItem(item) {
     if (!item || !this.cart.has(item.id)) return false;
     this.cart.delete(item.id);
+    this.itemChoices.delete(item.id);
     this.offers.delete(item.id);
     this.tradeProposals.delete(item.id);
     this.itemErrors.delete(item.id);
@@ -675,11 +698,16 @@ export class StorefrontRenderer {
       this.options.onUpdate(this);
     }
     this.render();
+    if (this.usesCartFlow()) {
+      const heading = this.container?.querySelector?.(nextStage === 1 ? '.menu-category-title' : '.sf-stage-title');
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus();
+    }
   }
 
   renderStepper(parent) {
     const nav = document.createElement('nav');
-    nav.className = 'sf-stepper';
+    nav.className = this.usesCartFlow() ? 'sf-stepper sf-order-progress' : 'sf-stepper';
     nav.setAttribute('aria-label', 'Etapas do atendimento');
 
     const catalogType = this.getCatalogType();
@@ -688,7 +716,7 @@ export class StorefrontRenderer {
         ? '1. Serviços'
         : catalogType === 'quote'
           ? '1. Itens'
-          : '1. Vitrine';
+          : this.usesCartFlow() ? '1. Itens' : '1. Vitrine';
     const steps = this.hasAnyOrderFields()
       ? [
           { num: 1, label: step1Label },
@@ -701,10 +729,10 @@ export class StorefrontRenderer {
         ];
 
     for (const step of steps) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
       const isActive = this.stage === step.num;
       const isCompleted = this.stage > step.num;
+      const btn = document.createElement(this.usesCartFlow() && !isCompleted ? 'span' : 'button');
+      if (!this.usesCartFlow() || isCompleted) btn.type = 'button';
       btn.className = isActive
         ? 'sf-step-pill is-active'
         : isCompleted
@@ -738,7 +766,7 @@ export class StorefrontRenderer {
     wrap.className = 'storefront-render-wrap';
 
     const focusItem = this.getFocusItem();
-    if (!(focusItem && this.stage === 1)) this.renderStepper(wrap);
+    if (!(this.stage === 1 && (focusItem || this.usesCartFlow()))) this.renderStepper(wrap);
 
     if (focusItem && this.stage === 1) {
       this.renderFocusedItem(focusItem, wrap);
@@ -915,7 +943,7 @@ export class StorefrontRenderer {
     const cartCount = this.getCartCount();
     if (cartCount > 0) {
       const cartBar = document.createElement('div');
-      cartBar.className = 'storefront-cart-bar';
+      cartBar.className = this.usesCartFlow() ? 'storefront-cart-bar sf-menu-cart' : 'storefront-cart-bar';
       cartBar.setAttribute('role', 'region');
       cartBar.setAttribute('aria-label', 'Resumo da seleção');
 
@@ -924,7 +952,9 @@ export class StorefrontRenderer {
 
       const summary = this.getSelectionSummary();
       const countStrong = document.createElement('strong');
-      countStrong.textContent = summary.countText;
+      countStrong.textContent = this.usesCartFlow()
+        ? `${cartCount} ${cartCount === 1 ? 'item' : 'itens'}`
+        : summary.countText;
       info.appendChild(countStrong);
 
       for (const [text, className] of [
@@ -947,7 +977,9 @@ export class StorefrontRenderer {
           ? 'Escolher dia e horário'
           : 'Preencher dados'
         : 'Revisar pedido';
+      if (this.usesCartFlow()) advBtn.textContent = 'Ver carrinho';
       advBtn.addEventListener('click', () => {
+        if (this.usesCartFlow() && this.options.openCart?.(advBtn)) return;
         this.goToStage(this.hasAnyOrderFields() ? 2 : 3);
       });
 
@@ -1615,7 +1647,7 @@ export class StorefrontRenderer {
       body.appendChild(detailsLink);
     }
 
-    if (priceMode === 'fixed' && hasItemOptions(item)) {
+    if (priceMode === 'fixed' && hasItemOptions(item) && !this.canConfigureItem(item) && !soon) {
       this.renderItemOptions(item, body, isInactive);
     }
 
@@ -1716,6 +1748,34 @@ export class StorefrontRenderer {
     footer.className = 'menu-item-footer';
 
     const hasPositivePrice = Number.isInteger(item.priceCents) && item.priceCents > 0;
+
+    if (this.canConfigureItem(item)) {
+      footer.classList.add('sf-configurable-footer');
+      if (resolvedComponents.price) {
+        const price = document.createElement('span');
+        price.className = 'menu-item-price';
+        const startingPrice = item.sizes?.length ? Math.min(...item.sizes.map((size) => size.priceCents)) : item.priceCents;
+        price.textContent = qty > 0 ? this.formatPrice(this.getUnitPrice(item))
+          : `${item.sizes?.length ? 'A partir de ' : ''}${this.formatPrice(startingPrice)}`;
+        footer.appendChild(price);
+      }
+      const choose = document.createElement('button');
+      choose.type = 'button';
+      choose.className = 'whatsapp-order-button sf-configure-item';
+      choose.textContent = qty ? `Editar · ${qty} no carrinho` : 'Escolher opções';
+      choose.setAttribute('aria-label', `${choose.textContent} · ${item.name || 'Item'}`);
+      choose.setAttribute('aria-haspopup', 'dialog');
+      choose.dataset.focusKey = `configure:${item.id}`;
+      choose.addEventListener('click', () => this.openItemConfiguration(item, choose));
+      footer.appendChild(choose);
+      if (qty) {
+        const summary = document.createElement('p');
+        summary.className = 'sf-config-summary';
+        summary.textContent = this.getItemChoiceLabel(item);
+        footer.appendChild(summary);
+      }
+      return footer;
+    }
 
     if (priceMode === 'offer' && isAuctionItem(item)) {
       this.renderAuctionFooter(item, footer, isInactive);
@@ -1910,7 +1970,18 @@ export class StorefrontRenderer {
           (resolvedComponents.minQuantity && item.minQuantity > 1)
       );
 
-      if (useStepper) {
+      if (this.usesCartFlow() && qty === 0 && !isInactive) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'whatsapp-order-button';
+        add.textContent = 'Adicionar';
+        add.setAttribute('aria-label', `Adicionar ${item.name || 'item'}`);
+        add.addEventListener('click', () => {
+          this.setQuantity(item, 1);
+          this.container.querySelector?.('.sf-cart-advance-btn')?.focus({ preventScroll: true });
+        });
+        footer.appendChild(add);
+      } else if (useStepper) {
         const qtyDiv = document.createElement('div');
         qtyDiv.className = 'qty-selector';
         qtyDiv.setAttribute('role', 'group');
@@ -1960,15 +2031,56 @@ export class StorefrontRenderer {
     return footer;
   }
 
-  /** Tamanho, meio a meio e adicional no cartão do item (spec 021). */
-  renderItemOptions(item, body, isInactive) {
-    const choice = this.getItemChoice(item);
-    const allItems = this.getAllActiveItems();
+  openItemConfiguration(item, trigger) {
+    if (!this.canConfigureItem(item)) return;
+    const quantity = this.cart.get(item.id) || 0;
+    showItemConfiguration({
+      item,
+      idPrefix: this.idPrefix,
+      components: this.getResolvedComponents(),
+      quantity,
+      minQuantity: this.getMinQuantity(item),
+      allItems: this.getAllActiveItems().filter((candidate) => this.isSelectable(candidate)),
+      initialChoice: this.getItemChoice(item),
+      formatPrice: (cents) => this.formatPrice(cents),
+      renderOptions: (fields, options) => this.renderItemOptions(item, fields, false, options),
+      onApply: (choice) => {
+        if (quantity) this.setItemChoice(item, choice);
+        else {
+          this.itemChoices.set(item.id, choice);
+          this.setQuantity(item, 1);
+        }
+      },
+      restoreFocus: () => {
+        if (trigger?.isConnected) {
+          trigger.focus({ preventScroll: true });
+          return;
+        }
+        const id = trigger?.dataset.focusKey ?? `configure:${item.id}`;
+        const scope = document.querySelector('.selection-drawer[open]') ?? this.container;
+        [...(scope?.querySelectorAll?.('[data-focus-key]') ?? [])]
+          .find((button) => button.dataset.focusKey === id)?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  /** Tamanho, meio a meio e adicional no cartão ou na configuração do item. */
+  renderItemOptions(item, body, isInactive, {
+    choice = this.getItemChoice(item),
+    allItems = this.getAllActiveItems(),
+    onChange = (patch) => this.setItemChoice(item, patch)
+  } = {}) {
     const wrap = document.createElement('div');
     wrap.className = 'sf-item-options';
     const fieldId = (suffix) => `${this.idPrefix}-opt-${suffix}-${item.id}`;
 
     if (Array.isArray(item.sizes) && item.sizes.length) {
+      const sizes = document.createElement('div');
+      sizes.className = 'sf-option-row';
+      const label = document.createElement('span');
+      label.className = 'sf-field-label';
+      label.textContent = 'Tamanho';
+      sizes.appendChild(label);
       const group = document.createElement('div');
       group.className = 'sf-option-sizes';
       group.setAttribute('role', 'group');
@@ -1987,10 +2099,12 @@ export class StorefrontRenderer {
         sizePrice.textContent = this.formatPrice(size.priceCents);
         btn.appendChild(sizeLabel);
         btn.appendChild(sizePrice);
-        btn.addEventListener('click', () => this.setItemChoice(item, { sizeId: size.id }));
+        btn.dataset.optionKey = `size:${size.id}`;
+        btn.addEventListener('click', () => onChange({ sizeId: size.id }));
         group.appendChild(btn);
       }
-      wrap.appendChild(group);
+      sizes.appendChild(group);
+      wrap.appendChild(sizes);
     }
 
     const partners = halfAndHalfPartners(item, allItems, choice.sizeId);
@@ -2015,7 +2129,8 @@ export class StorefrontRenderer {
         option.selected = other.id === choice.halfWith;
         select.appendChild(option);
       }
-      select.addEventListener('change', () => this.setItemChoice(item, { halfWith: select.value || null }));
+      select.dataset.optionKey = 'half';
+      select.addEventListener('change', () => onChange({ halfWith: select.value || null }));
       const row = document.createElement('div');
       row.className = 'sf-option-row';
       row.appendChild(label);
@@ -2035,7 +2150,7 @@ export class StorefrontRenderer {
       select.disabled = isInactive;
       const none = document.createElement('option');
       none.value = '';
-      none.textContent = 'Sem adicional';
+      none.textContent = item.extras.label.toLowerCase() === 'borda' ? 'Sem borda recheada' : 'Sem adicional';
       select.appendChild(none);
       for (const extra of item.extras.choices) {
         const option = document.createElement('option');
@@ -2045,7 +2160,8 @@ export class StorefrontRenderer {
         option.selected = extra.id === choice.extraId;
         select.appendChild(option);
       }
-      select.addEventListener('change', () => this.setItemChoice(item, { extraId: select.value || null }));
+      select.dataset.optionKey = 'extra';
+      select.addEventListener('change', () => onChange({ extraId: select.value || null }));
       const row = document.createElement('div');
       row.className = 'sf-option-row';
       row.appendChild(label);

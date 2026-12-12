@@ -124,3 +124,26 @@ test('Forno de Minas: Gigante meio a meio com borda, entrega e pagamento em dinh
   assert.match(message, /Entrega: Rua da Bahia, 1000 - Centro/);
   assert.match(message, /Pagamento: Dinheiro \(troco para R\$ 100,00\)/);
 });
+
+test('Carrinho de pizza restaura as opções válidas e aceita sessões antigas', () => {
+  const menu = draft(menuItems);
+  const options = { cartFlow: true };
+  const saved = { calabresa: 2 };
+  const choice = { sizeId: 'gigante', halfWith: 'portuguesa', extraId: 'catupiry' };
+
+  const renderer = new StorefrontRenderer(null, menu, options);
+  assert.deepEqual(renderer.restoreSelection(saved, { calabresa: choice }), { restored: 1, discarded: 0 });
+  assert.equal(renderer.getCartTotal(), 13960);
+  assert.deepEqual(renderer.getPersistableChoices(), { calabresa: choice });
+  renderer.removeItem(calabresa);
+  assert.deepEqual(renderer.getPersistableChoices(), {});
+
+  const legacy = new StorefrontRenderer(null, menu, options);
+  legacy.restoreSelection(saved);
+  assert.equal(legacy.getCartTotal(), 7980);
+
+  const updated = new StorefrontRenderer(null, draft([calabresa]), options);
+  updated.restoreSelection(saved, { calabresa: choice });
+  assert.equal(updated.getCartTotal(), 12960);
+  assert.deepEqual(updated.getPersistableChoices(), { calabresa: { ...choice, halfWith: null } });
+});
