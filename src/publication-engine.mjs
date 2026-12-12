@@ -15,7 +15,7 @@ import { renderStorefrontPlaceHtml } from '../web/assets/storefront-place.mjs';
 import { HIGHLIGHT_ICON_PATHS, highlightIconSvg } from '../web/assets/highlight-icons.mjs';
 import { STOREFRONT_PALETTES_CSS } from '../web/assets/storefront-palettes.mjs';
 import { deliveryPlatformLinks, projectPublicDeliveryArea, projectPublicDeliveryPlatforms } from '../web/assets/delivery.mjs';
-import { normalizeItemOptions } from '../web/assets/item-options.mjs';
+import { ITEM_ORDER_CSS, normalizeItemOptions, usesItemOrderFlow } from '../web/assets/item-options.mjs';
 import {
   DEFAULT_SHARE_DESCRIPTION,
   assertPublicSeo,
@@ -1255,6 +1255,8 @@ function renderPublicSections(pages, menu, catalog, placeHtml = '') {
  * (ex.: pedido atendido pelo domínio próprio).
  */
 export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = true, canonicalUrl, basePath } = {}) {
+  const itemOrderCss = interactive && usesItemOrderFlow(menu) ? `<link rel="stylesheet" href="${ITEM_ORDER_CSS}">
+  ` : '';
   const share = shareMetaFor(menu, { canonicalUrl });
   const descriptionTag = `<meta name="description" content="${escapeHtml(share.description)}">`;
   const shareTags = renderShareMetaTags(share);
@@ -1294,7 +1296,7 @@ export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = tru
         () => descriptionTag
       )
       .replace(/<meta property="og:type"[\s\S]*?<meta name="twitter:card"[^>]*>/, () => shareTags)
-      .replace('</head>', () => `${jsonLd ? `  ${jsonLd}\n` : ''}</head>`)
+      .replace('</head>', () => `${itemOrderCss}${jsonLd ? `  ${jsonLd}\n` : ''}</head>`)
       .replace(/<header class="storefront-topbar">[\s\S]*?<\/header>/, () => header)
       .replace(
         '<h1 id="storefront-name">Carregando vitrine...</h1>',
@@ -1323,7 +1325,7 @@ export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = tru
   <link rel="preload" href="/assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
   `}<script src="/theme.js"></script>
   <link rel="stylesheet" href="/vitrine/vitrine.css">
-  ${palette ? `<link rel="stylesheet" href="${STOREFRONT_PALETTES_CSS}">\n  ` : ''}${jsonLd}
+  ${palette ? `<link rel="stylesheet" href="${STOREFRONT_PALETTES_CSS}">\n  ` : ''}${itemOrderCss}${jsonLd}
 </head>
 <body data-storefront-slug="${escapeHtml(menu.slug)}"${accent}${shape}${font}${palette}>
   <a class="skip-link" href="#vitrine-principal">Pular para os itens</a>

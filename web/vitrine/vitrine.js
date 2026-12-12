@@ -9,7 +9,7 @@ import { STOREFRONT_PALETTES_CSS, storefrontPaletteOf } from '../assets/storefro
 import { AUCTION_RULES, isAuctionItem } from '../assets/auction-rules.mjs';
 import { mountStorefrontPlace } from '../assets/storefront-place.mjs';
 import { createItemHref, resolveItemBasePath, setupItemPage } from '../assets/item-page.mjs';
-import { hasItemOptions } from '../assets/item-options.mjs';
+import { ITEM_ORDER_CSS, usesItemOrderFlow } from '../assets/item-options.mjs';
 import { renderStorefrontFooterHtml } from '../assets/storefront-footer.mjs';
 import { QR_SOURCE, bindRouteClickMetric, resolveVisitOrigin } from '../assets/metrics-source.mjs';
 import { PAYMENT_LINK_CLICK_METRIC, bindPaymentLinkClickMetric } from '../assets/payment-link.mjs';
@@ -575,9 +575,16 @@ export async function bootStorefront(deps = {}) {
       if (subtitle) subtitle.textContent = customHero.subtitle;
     }
 
-    const usesCart = menu.catalogType === 'products' &&
-      categories.some(({ items }) => items.some((item) => item?.active !== false && hasItemOptions(item)));
-    if (usesCart) header.enableCartLabel?.();
+    const usesCart = Boolean(catalogContainer && usesItemOrderFlow(menu));
+    if (usesCart) {
+      header.enableCartLabel?.();
+      if (doc.head && !doc.head.querySelector(`link[href="${ITEM_ORDER_CSS}"]`)) {
+        const css = doc.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = ITEM_ORDER_CSS;
+        doc.head.appendChild(css);
+      }
+    }
 
     if (categoryNav) {
       if (usesCart) categoryNav.classList?.add('sf-menu-categories');

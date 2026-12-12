@@ -85,6 +85,8 @@ test('Opções do item: publicação leva tamanhos, meio a meio e borda; a pági
   assert.equal(published.halfAndHalf, true);
   assert.deepEqual(published.extras, borda);
   assert.equal(menu.items.find((item) => item.id === 'refri').sizes, undefined);
+  assert.match(renderStorefrontHtml(menu), /href="\/vitrine\/item-order\.css"/);
+  assert.doesNotMatch(renderStorefrontHtml(menu, undefined, { interactive: false }), /item-order\.css/);
   assert.match(renderStorefrontHtml(menu), /<p class="menu-item-sizes">Média R\$ 29,90 · Grande R\$ 39,90 · Gigante R\$ 49,90<\/p>/);
 });
 

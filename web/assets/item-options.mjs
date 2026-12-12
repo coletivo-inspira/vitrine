@@ -112,6 +112,14 @@ export function hasItemOptions(item) {
   return Boolean((Array.isArray(item?.sizes) && item.sizes.length) || item?.halfAndHalf || item?.extras?.choices?.length);
 }
 
+export const ITEM_ORDER_CSS = '/vitrine/item-order.css';
+
+export function usesItemOrderFlow(menu) {
+  if (menu?.catalogType !== 'products') return false;
+  const items = menu.categories?.length ? menu.categories.flatMap((category) => category?.items ?? []) : menu.items ?? [];
+  return items.some((item) => item?.active !== false && hasItemOptions(item));
+}
+
 export function defaultSizeId(item) {
   const sizes = Array.isArray(item?.sizes) ? item.sizes : [];
   if (!sizes.length) return null;
