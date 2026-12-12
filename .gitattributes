@@ -1,0 +1,5 @@
+# Public byte budgets and generated SVGs must match Linux checkouts.
+/web/vitrine/*.css text eol=lf
+/web/vitrine/*.js text eol=lf
+/web/vitrine/*.html text eol=lf
+/web/assets/modelos/*.svg text eol=lf
