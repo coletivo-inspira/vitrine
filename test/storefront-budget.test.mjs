@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import * as engine from '../src/publication-engine.mjs';
@@ -218,7 +218,7 @@ async function measureStorefrontBytes(html) {
     gzip += gzipSync(buffer, { level: 9 }).byteLength;
     brotli += brotliCompressSync(buffer).byteLength;
   }
-  return { files: [...files.keys()].map((file) => file.slice(webRoot.length)), raw, gzip, brotli };
+  return { files: [...files.keys()].map((file) => file.slice(webRoot.length).replaceAll(sep, '/')), raw, gzip, brotli };
 }
 
 // DOM mínimo que serializa a marcação do renderizador, sem dependências externas.
