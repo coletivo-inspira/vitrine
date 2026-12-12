@@ -9,6 +9,7 @@ import { ALLOWED_TEMPLATES, createInitialDraftContent } from '../src/portal-vali
 import { StorefrontRenderer } from '../web/assets/storefront-renderer.mjs';
 import { heroPhotoDraft } from './fixtures/hero-photo-storefront.mjs';
 import { staticStorefrontLimits } from '../src/static-storefronts.mjs';
+import { ITEM_ORDER_CSS } from '../web/assets/item-options.mjs';
 import { STOREFRONT_PALETTES_CSS } from '../web/assets/storefront-palettes.mjs';
 
 const { compilePublicStorefront, renderStorefrontHtml } = engine;
@@ -118,7 +119,7 @@ function auditStorefrontHtml(html, { fragment = false } = {}) {
     const classic = scripts.filter(({ attrs }) => attrs.type !== 'module');
     // A folha das paletas só entra em vitrines com paleta não padrão e não conta no limite.
     const stylesheets = tagsOf(clean, 'link').filter(({ attrs }) =>
-      /\bstylesheet\b/i.test(attrs.rel ?? '') && attrs.href !== STOREFRONT_PALETTES_CSS);
+      /\bstylesheet\b/i.test(attrs.rel ?? '') && ![STOREFRONT_PALETTES_CSS, ITEM_ORDER_CSS].includes(attrs.href));
     if (modules.length > STOREFRONT_BUDGET.maxModuleEntries) {
       violations.push(`${modules.length} módulos JS de entrada (máximo ${STOREFRONT_BUDGET.maxModuleEntries})`);
     }

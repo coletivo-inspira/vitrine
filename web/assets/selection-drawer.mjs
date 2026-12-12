@@ -29,7 +29,7 @@ function resolveStorage(storage) {
 }
 
 /**
- * Guarda só `{ versao, itens: { itemId: quantidade } }` em sessionStorage, chave
+ * Guarda quantidades e opções escolhidas em sessionStorage, chave
  * `vitrine-selecao:<endereço>`. Sem cookie, sem nome, telefone ou endereço.
  */
 export function createSelectionStore({ slug, storage, version = '' } = {}) {
@@ -43,13 +43,17 @@ export function createSelectionStore({ slug, storage, version = '' } = {}) {
       const parsed = JSON.parse(store.getItem(key) ?? 'null');
       if (!parsed || typeof parsed !== 'object' || !parsed.itens || typeof parsed.itens !== 'object') return null;
       lastWritten = JSON.stringify(parsed);
-      return { versao: typeof parsed.versao === 'string' ? parsed.versao : '', itens: parsed.itens };
+      return {
+        versao: typeof parsed.versao === 'string' ? parsed.versao : '',
+        itens: parsed.itens,
+        ...(parsed.opcoes ? { opcoes: parsed.opcoes } : {})
+      };
     } catch {
       return null;
     }
   }
 
-  function save(selection) {
+  function save(selection, choices = {}) {
     if (!store || !slug) return false;
     try {
       const itens = {};
@@ -61,7 +65,8 @@ export function createSelectionStore({ slug, storage, version = '' } = {}) {
         lastWritten = '';
         return true;
       }
-      const serialized = JSON.stringify({ versao: version, itens });
+      const opcoes = Object.fromEntries(Object.entries(choices).filter(([id]) => Object.hasOwn(itens, id)));
+      const serialized = JSON.stringify({ versao: version, itens, ...(Object.keys(opcoes).length ? { opcoes } : {}) });
       if (serialized !== lastWritten) store.setItem(key, serialized);
       lastWritten = serialized;
       return true;
@@ -161,7 +166,8 @@ export function createSelectionDrawer({
     return null;
   }
 
-  const dialog = el(doc, 'dialog', 'selection-drawer');
+  const cartMode = Boolean(renderer.usesCartFlow?.());
+  const dialog = el(doc, 'dialog', cartMode ? 'selection-drawer sf-order-drawer' : 'selection-drawer');
   if (typeof dialog.showModal !== 'function') return null;
   dialog.setAttribute('aria-labelledby', 'selection-drawer-title');
 
@@ -172,7 +178,7 @@ export function createSelectionDrawer({
   title.setAttribute('tabindex', '-1');
   const closeButton = el(doc, 'button', 'selection-drawer-close');
   closeButton.type = 'button';
-  closeButton.setAttribute('aria-label', 'Fechar sua seleção');
+  closeButton.setAttribute('aria-label', cartMode ? 'Fechar carrinho' : 'Fechar sua seleção');
   closeButton.appendChild(closeIcon(doc));
   head.append(title, closeButton);
 
@@ -195,6 +201,7 @@ export function createSelectionDrawer({
   let isOpen = false;
   let toastTimer = null;
   let restoreFocusOnClose = true;
+  let opener = trigger;
 
   function setTimer(fn, ms) {
     return typeof win?.setTimeout === 'function' ? win.setTimeout(fn, ms) : null;
@@ -247,7 +254,7 @@ export function createSelectionDrawer({
 
   function removeEntry(entry) {
     renderer.removeItem(entry.item);
-    announce(`${entry.item.name || 'Item'} removido da sua seleção.`);
+    announce(`${entry.item.name || 'Item'} removido ${cartMode ? 'do carrinho' : 'da sua seleção'}.`);
     afterEmpty();
   }
 
@@ -307,9 +314,18 @@ export function createSelectionDrawer({
     if (lineTotal) controls.appendChild(el(doc, 'span', 'selection-drawer-line-total', lineTotal));
     const remove = el(doc, 'button', 'selection-drawer-remove', 'Remover');
     remove.type = 'button';
-    remove.setAttribute('aria-label', `Remover ${name} da sua seleção`);
+    remove.setAttribute('aria-label', `Remover ${name} ${cartMode ? 'do carrinho' : 'da sua seleção'}`);
     remove.dataset.focusKey = `remove:${id}`;
     remove.addEventListener('click', () => removeEntry(entry));
+    if (renderer.canConfigureItem?.(item)) {
+      const edit = el(doc, 'button', 'selection-drawer-edit', 'Editar');
+      edit.type = 'button';
+      edit.setAttribute('aria-label', `Editar opções de ${name}`);
+      edit.setAttribute('aria-haspopup', 'dialog');
+      edit.dataset.focusKey = `edit:${id}`;
+      edit.addEventListener('click', () => renderer.openItemConfiguration(item, edit));
+      controls.appendChild(edit);
+    }
     controls.appendChild(remove);
     row.appendChild(controls);
     return row;
@@ -353,18 +369,19 @@ export function createSelectionDrawer({
 
   function refresh() {
     const isQuote = renderer.getCatalogType() === 'quote';
-    title.textContent = isQuote ? 'Seu pré-orçamento' : 'Sua seleção';
+    title.textContent = cartMode ? 'Seu carrinho' : isQuote ? 'Seu pré-orçamento' : 'Sua seleção';
     const active = doc.activeElement;
     const focusKey = isOpen && dialog.contains(active) ? active?.dataset?.focusKey ?? '' : '';
     const focusIndex = focusKey ? [...body.querySelectorAll('.selection-drawer-item')].findIndex((row) => row.contains(active)) : -1;
 
+    const scrollTop = body.scrollTop;
     const entries = renderer.getSelectedEntries();
     body.replaceChildren();
     foot.replaceChildren();
 
     if (entries.length === 0) {
       const empty = el(doc, 'div', 'selection-drawer-empty');
-      empty.appendChild(el(doc, 'p', 'selection-drawer-empty-title', isQuote ? 'Seu pré-orçamento está vazio' : 'Sua seleção está vazia'));
+      empty.appendChild(el(doc, 'p', 'selection-drawer-empty-title', cartMode ? 'Seu carrinho está vazio' : isQuote ? 'Seu pré-orçamento está vazio' : 'Sua seleção está vazia'));
       const link = el(doc, 'a', 'whatsapp-order-button selection-drawer-browse', 'Ver itens da vitrine');
       link.href = '#storefront-catalog';
       link.dataset.focusKey = 'browse';
@@ -383,7 +400,8 @@ export function createSelectionDrawer({
 
       foot.appendChild(renderSummary(renderer.getSelectionSummary()));
       const actions = el(doc, 'div', 'selection-drawer-actions');
-      const next = el(doc, 'button', 'whatsapp-order-button selection-drawer-continue', 'Continuar');
+      const next = el(doc, 'button', 'whatsapp-order-button selection-drawer-continue',
+        cartMode && renderer.stage === 1 ? (renderer.hasAnyOrderFields() ? 'Preencher dados' : 'Revisar pedido') : 'Continuar');
       next.type = 'button';
       next.dataset.focusKey = 'continue';
       next.addEventListener('click', continueToStage);
@@ -395,6 +413,7 @@ export function createSelectionDrawer({
       foot.appendChild(actions);
     }
 
+    body.scrollTop = scrollTop;
     if (!focusKey) return;
     const target = [...dialog.querySelectorAll('[data-focus-key]')].find((node) => node.dataset.focusKey === focusKey);
     if (target && !target.disabled) {
@@ -407,9 +426,10 @@ export function createSelectionDrawer({
     (sameRow ?? neighbour ?? dialog.querySelector('.selection-drawer-browse') ?? title).focus();
   }
 
-  function open() {
+  function open(source = trigger) {
     refresh();
     if (!isOpen) {
+      opener = source;
       restoreFocusOnClose = true;
       dialog.showModal();
       isOpen = true;
@@ -432,7 +452,10 @@ export function createSelectionDrawer({
     isOpen = false;
     live.textContent = '';
     if (!notice.hidden) setNotice('');
-    if (restoreFocusOnClose) trigger?.focus?.();
+    if (restoreFocusOnClose) {
+      const fallback = cartMode ? renderer.container?.querySelector?.('.sf-cart-advance-btn') : null;
+      (opener?.isConnected ? opener : fallback ?? trigger)?.focus?.({ preventScroll: true });
+    }
     restoreFocusOnClose = true;
   });
   dialog.addEventListener('keydown', (event) => trapFocus(dialog, event));

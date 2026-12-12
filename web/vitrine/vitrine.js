@@ -3,12 +3,13 @@ import {
   createSelectionDrawer,
   createSelectionStore,
   formatDiscardNotice
-} from '../assets/selection-drawer.mjs';
-import { StorefrontRenderer, slugifyCategoryId } from '../assets/storefront-renderer.mjs';
+} from '../assets/selection-drawer.mjs?v=pedido-mobile';
+import { StorefrontRenderer, slugifyCategoryId } from '../assets/storefront-renderer.mjs?v=pedido-mobile';
 import { STOREFRONT_PALETTES_CSS, storefrontPaletteOf } from '../assets/storefront-palettes.mjs';
 import { AUCTION_RULES, isAuctionItem } from '../assets/auction-rules.mjs';
 import { mountStorefrontPlace } from '../assets/storefront-place.mjs';
 import { createItemHref, resolveItemBasePath, setupItemPage } from '../assets/item-page.mjs';
+import { ITEM_ORDER_CSS, usesItemOrderFlow } from '../assets/item-options.mjs?v=pedido-mobile';
 import { renderStorefrontFooterHtml } from '../assets/storefront-footer.mjs';
 import { QR_SOURCE, bindRouteClickMetric, resolveVisitOrigin } from '../assets/metrics-source.mjs';
 import { PAYMENT_LINK_CLICK_METRIC, bindPaymentLinkClickMetric } from '../assets/payment-link.mjs';
@@ -104,6 +105,8 @@ export function setupStorefrontHeader(doc = globalThis.document, win = globalThi
   const toggle = find('.storefront-menu-toggle');
   const panel = find('.storefront-header-menu');
   let count = 0;
+  let cartMode = false;
+  const selectionLabel = (value) => cartMode ? formatSelectionLabel(value).replace('Sua seleção', 'Carrinho') : formatSelectionLabel(value);
   let open = false;
 
   function setMenuOpen(next, { restoreFocus = false } = {}) {
@@ -119,13 +122,13 @@ export function setupStorefrontHeader(doc = globalThis.document, win = globalThi
     const value = Number.isSafeInteger(next) && next > 0 ? next : 0;
     if (!selection || (value === count && !message)) return;
     count = value;
-    selection.setAttribute('aria-label', formatSelectionLabel(value));
+    selection.setAttribute('aria-label', selectionLabel(value));
     if (counter) {
       counter.textContent = String(value);
       counter.hidden = value === 0;
     }
     if (!status || silent) return;
-    const label = value === 0 ? 'Sua seleção está vazia.' : `${formatSelectionLabel(value)}.`;
+    const label = value === 0 ? (cartMode ? 'O carrinho está vazio.' : 'Sua seleção está vazia.') : `${selectionLabel(value)}.`;
     status.textContent = message ? `${message} ${label}` : label;
   }
 
@@ -159,6 +162,15 @@ export function setupStorefrontHeader(doc = globalThis.document, win = globalThi
 
   return {
     setCount,
+    enableCartLabel() {
+      if (!selection || cartMode) return;
+      cartMode = true;
+      const label = doc.createElement('span');
+      label.className = 'storefront-cart-label';
+      selection.appendChild(label);
+      label.textContent = 'Carrinho';
+      selection.setAttribute('aria-label', selectionLabel(count));
+    },
     getCount: () => count,
     isMenuOpen: () => open,
     setMenuOpen
@@ -563,7 +575,19 @@ export async function bootStorefront(deps = {}) {
       if (subtitle) subtitle.textContent = customHero.subtitle;
     }
 
+    const usesCart = Boolean(catalogContainer && usesItemOrderFlow(menu));
+    if (usesCart) {
+      header.enableCartLabel?.();
+      if (doc.head && !doc.head.querySelector(`link[href="${ITEM_ORDER_CSS}"]`)) {
+        const css = doc.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = ITEM_ORDER_CSS;
+        doc.head.appendChild(css);
+      }
+    }
+
     if (categoryNav) {
+      if (usesCart) categoryNav.classList?.add('sf-menu-categories');
       categoryNav.replaceChildren();
       categories.forEach((category, idx) => {
         const catId = category.id
@@ -589,6 +613,12 @@ export async function bootStorefront(deps = {}) {
     let shownCount = null;
     const renderer = new StorefrontRenderer(catalogContainer, menu, {
       isPublicPage: true,
+      cartFlow: usesCart,
+      openCart: (trigger) => {
+        if (!drawer) return false;
+        drawer.open(trigger);
+        return true;
+      },
       likes: likesClient,
       targetWhatsapp: menu.whatsapp,
       focusItemId,
@@ -598,17 +628,19 @@ export async function bootStorefront(deps = {}) {
         if (shownCount === null) {
           header.setCount(count, { silent: true });
         } else if (count > shownCount && !drawer?.isOpen()) {
-          header.setCount(count, { message: `${SELECTION_ADDED_MESSAGE}.` });
-          drawer?.showToast(SELECTION_ADDED_MESSAGE);
+          const message = usesCart ? 'Adicionado ao carrinho' : SELECTION_ADDED_MESSAGE;
+          header.setCount(count, { message: `${message}.` });
+          drawer?.showToast(message);
         } else {
           header.setCount(count);
         }
         shownCount = count;
-        selectionStore.save(r.getPersistableSelection());
+        selectionStore.save(r.getPersistableSelection(), r.getPersistableChoices());
         drawer?.refresh();
       },
       onUpdate: (r) => {
         itemMain?.toggleAttribute?.('data-flow', r.stage !== 1);
+        if (usesCart && categoryNav) categoryNav.hidden = r.stage !== 1;
         if (heroSec) {
           heroSec.hidden = r.stage !== 1;
         }
@@ -621,7 +653,8 @@ export async function bootStorefront(deps = {}) {
       }
     });
     renderer.metricsCollector = collector;
-    const { discarded } = renderer.restoreSelection(selectionStore.load()?.itens);
+    const savedSelection = selectionStore.load();
+    const { discarded } = renderer.restoreSelection(savedSelection?.itens, savedSelection?.opcoes);
     drawer = createSelectionDrawer({
       doc,
       win: deps.window ?? globalThis,
