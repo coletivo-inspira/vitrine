@@ -3,13 +3,13 @@ import {
   createSelectionDrawer,
   createSelectionStore,
   formatDiscardNotice
-} from '../assets/selection-drawer.mjs';
-import { StorefrontRenderer, slugifyCategoryId } from '../assets/storefront-renderer.mjs';
+} from '../assets/selection-drawer.mjs?v=pedido-mobile';
+import { StorefrontRenderer, slugifyCategoryId } from '../assets/storefront-renderer.mjs?v=pedido-mobile';
 import { STOREFRONT_PALETTES_CSS, storefrontPaletteOf } from '../assets/storefront-palettes.mjs';
 import { AUCTION_RULES, isAuctionItem } from '../assets/auction-rules.mjs';
 import { mountStorefrontPlace } from '../assets/storefront-place.mjs';
 import { createItemHref, resolveItemBasePath, setupItemPage } from '../assets/item-page.mjs';
-import { ITEM_ORDER_CSS, usesItemOrderFlow } from '../assets/item-options.mjs';
+import { ITEM_ORDER_CSS, usesItemOrderFlow } from '../assets/item-options.mjs?v=pedido-mobile';
 import { renderStorefrontFooterHtml } from '../assets/storefront-footer.mjs';
 import { QR_SOURCE, bindRouteClickMetric, resolveVisitOrigin } from '../assets/metrics-source.mjs';
 import { PAYMENT_LINK_CLICK_METRIC, bindPaymentLinkClickMetric } from '../assets/payment-link.mjs';

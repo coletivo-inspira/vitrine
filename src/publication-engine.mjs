@@ -1336,7 +1336,7 @@ export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = tru
     ${modularHtml}
   </main>
   ${footer}
-  ${interactive ? '<script type="module" src="/vitrine/vitrine.js"></script>' : ''}
+  ${interactive ? '<script type="module" src="/vitrine/vitrine.js?v=pedido-mobile"></script>' : ''}
 </body>
 </html>`;
 }
