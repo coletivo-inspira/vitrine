@@ -1,3 +1,4 @@
+import { startColetivo, finishColetivo, hasColetivoCallback, cancelColetivo } from './coletivo-login.mjs';
 import { detectPlatformCms, hasPlatformAdminAccess, initializePlatformCms, showPlatformCms } from './platform-cms.js';
 import { detectSponsorImpact, hasSponsorImpactAccess, initializeSponsorImpact, showSponsorImpact } from './sponsor-impact.mjs';
 import { clearEditor, flushAutosave, isEditorShowingSite, loadEditor, showEditorTab } from './editor.js';
@@ -391,6 +392,29 @@ globalThis.document?.addEventListener('DOMContentLoaded', async () => {
   initBillingPanel({ getSites: () => sites, isOnline: () => isOnline, publicOrigin: () => PUBLIC_SITE_ORIGIN });
   initCouponRedeem({ getSites: () => sites, isOnline: () => isOnline, onRedeemed: () => void loadBillingPanel() });
   setupHashRouting();
+  const coletivo = document.getElementById('coletivo-login-button');
+  const notice = document.getElementById('coletivo-feedback');
+  const warn = () => {
+    notice.textContent = 'O acesso pelo Coletivo não foi concluído. Tente novamente ou use o Google.';
+    notice.hidden = false;
+  };
+  const configRequest = fetchAuthConfig();
+  if (coletivo) {
+    void configRequest.then(config => {
+      if (!config?.coletivoEnabled || location.origin !== config.PORTAL_ORIGIN) return;
+      coletivo.hidden = false;
+      coletivo.addEventListener('click', async () => {
+        coletivo.disabled = true;
+        notice.hidden = true;
+        try { await startColetivo(config); }
+        catch { coletivo.disabled = false; warn(); }
+      });
+    });
+    if (hasColetivoCallback()) {
+      try { await finishColetivo(await configRequest); }
+      catch { warn(); }
+    }
+  }
   await checkSession();
   if (currentUser) {
     await loadProfile();
@@ -654,6 +678,7 @@ function setupEventListeners() {
   // Google OAuth PKCE
   googleLoginButton?.addEventListener('click', async () => {
     try {
+      cancelColetivo();
       googleLoginButton.disabled = true;
       googleLoginButton.textContent = 'Redirecionando...';
       await startGoogleLogin();
@@ -1095,7 +1120,7 @@ export async function fetchAuthConfig(fetchImpl = globalThis.fetch) {
             window.SUPABASE_URL = supabaseUrl;
             window.SUPABASE_ANON_KEY = publishableKey;
           }
-          return { supabaseUrl, publishableKey, PUBLIC_SITE_ORIGIN, PORTAL_ORIGIN };
+          return { supabaseUrl, publishableKey, PUBLIC_SITE_ORIGIN, PORTAL_ORIGIN, ...(data.coletivoEnabled === true ? { coletivoEnabled: true } : {}) };
         }
       }
     } catch {

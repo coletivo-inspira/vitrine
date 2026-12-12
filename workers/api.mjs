@@ -4705,7 +4705,8 @@ export function createApiHandler(deps = {}) {
           supabaseUrl: rawUrl,
           publishableKey: String(rawKey).trim(),
           PUBLIC_SITE_ORIGIN: publicSiteOrigin,
-          PORTAL_ORIGIN: portalOrigin
+          PORTAL_ORIGIN: portalOrigin,
+          ...(env?.COLETIVO_SSO_ENABLED === 'true' ? { coletivoEnabled: true } : {})
         });
       }
 

@@ -8431,3 +8431,18 @@ fieldset {
     transform: none;
   }
 }
+
+#auth-section .button-coletivo {
+  background: #baff29;
+  color: #133824;
+  border: 2px solid #133824;
+  border-radius: 999px;
+  width: 100%;
+  max-width: 320px;
+  min-height: 48px;
+  gap: 8px;
+  white-space: normal;
+}
+#auth-section .button-coletivo:hover { background: #a3e5c2; }
+#auth-section .button-coletivo[hidden] { display: none; }
+#coletivo-feedback { margin: 0; }
