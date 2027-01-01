@@ -148,19 +148,49 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
 
   const missingCols = expectedCols.filter((col) => !header.includes(col));
   const duplicate = expectedCols.find((col) => header.indexOf(col) !== header.lastIndexOf(col));
-  if (missingCols.length > 0 || duplicate || text.includes('�')) {
+  const unknownCols = header.filter((col) => col && !expectedCols.includes(col));
+  const hasServiceColumn = header.includes('duracao_min');
+  const hasProductColumn = header.includes('quantidade_minima');
+  if (text.includes('�')) {
     return {
       validRows: [],
-      errors: [text.includes('�') ? 'Salve a planilha como CSV UTF-8 para preservar os acentos.'
-        : duplicate ? 'Coluna repetida no modelo: ' + duplicate
-        : `Colunas obrigatórias ausentes na planilha: ${missingCols.join(', ')}`],
-      summary: {
-        validCount: 0,
-        errorCount: 1,
-        newCategoriesCount: 0,
-        updatedItemsCount: 0,
-        addedItemsCount: 0
-      }
+      errors: ['Salve a planilha como CSV UTF-8 para preservar os acentos.'],
+      summary: { validCount: 0, errorCount: 1, newCategoriesCount: 0, updatedItemsCount: 0, addedItemsCount: 0 }
+    };
+  }
+  if (catalogType === 'booking' && hasProductColumn && !hasServiceColumn) {
+    return {
+      validRows: [],
+      errors: ['Esta planilha usa a planilha-modelo de produtos (quantidade_minima), mas sua vitrine usa serviços (duracao_min). Baixe o modelo indicado no passo 1.'],
+      summary: { validCount: 0, errorCount: 1, newCategoriesCount: 0, updatedItemsCount: 0, addedItemsCount: 0 }
+    };
+  }
+  if (catalogType !== 'booking' && hasServiceColumn && !hasProductColumn) {
+    return {
+      validRows: [],
+      errors: ['Esta planilha usa a planilha-modelo de serviços (duracao_min), mas sua vitrine usa produtos (quantidade_minima). Baixe o modelo indicado no passo 1.'],
+      summary: { validCount: 0, errorCount: 1, newCategoriesCount: 0, updatedItemsCount: 0, addedItemsCount: 0 }
+    };
+  }
+  if (duplicate) {
+    return {
+      validRows: [],
+      errors: ['Coluna repetida no modelo: ' + duplicate],
+      summary: { validCount: 0, errorCount: 1, newCategoriesCount: 0, updatedItemsCount: 0, addedItemsCount: 0 }
+    };
+  }
+  if (missingCols.length > 0 || unknownCols.length > 0) {
+    const messages = [];
+    if (missingCols.length > 0) {
+      messages.push(`Colunas obrigatórias ausentes na planilha: ${missingCols.join(', ')}`);
+    }
+    if (unknownCols.length > 0) {
+      messages.push(`Colunas não reconhecidas na planilha-modelo: ${unknownCols.join(', ')}. Use o modelo indicado no passo 1.`);
+    }
+    return {
+      validRows: [],
+      errors: messages,
+      summary: { validCount: 0, errorCount: messages.length, newCategoriesCount: 0, updatedItemsCount: 0, addedItemsCount: 0 }
     };
   }
 
@@ -506,4 +536,12 @@ export function exportCatalogToCSV(content) {
   });
 
   return csvContent;
+}
+
+export function exportCatalogToJSON(content) {
+  return JSON.stringify({
+    version: 1,
+    catalogType: content?.catalogType || 'products',
+    categories: structuredClone(content?.categories || [])
+  }, null, 2);
 }

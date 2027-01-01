@@ -8326,6 +8326,9 @@ fieldset {
     grid-template-columns: 1fr;
     margin-bottom: 120px;
   }
+  #panel-itens .items-column {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
   .panel-itens .forms-floating-toolbar {
     position: fixed;
     top: auto;

@@ -83,3 +83,42 @@ test('Prévia oficial lê apenas a loja conectada e não aplica nem publica iten
   assert.equal(JSON.parse(data).categories[0].items[0].sizes[1].priceCents, 1100);
   assert.equal(previewIfoodItems({categories:[]}, data).candidate.categories[0].items[0].priceCents, 850);
 });
+
+test('exportCatalogToJSON exclui entregadores privados e preserva categorias e itens', async () => {
+  const { exportCatalogToJSON } = await import('../web/portal/csv-catalog.js');
+  const raw = exportCatalogToJSON({
+    catalogType: 'products',
+    deliveryCouriers: [{ name: 'João', whatsapp: '5511999990000' }],
+    categories: [{ id: 'c1', name: 'Pizzas', items: [{ id: 'i1', name: 'Margherita', priceCents: 4800 }] }]
+  });
+  assert.ok(!raw.includes('deliveryCouriers'));
+  assert.ok(!raw.includes('5511999990000'));
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.categories[0].items[0].name, 'Margherita');
+});
+
+test('CSV detecta troca entre planilha-modelo de serviços e produtos e rejeita colunas extras', () => {
+  const servicesCsv = 'categoria;nome;descricao;preco;duracao_min;ativo\nCabelo;Corte;;40,00;30;sim';
+  const mismatch = parseImportCatalogCSV(servicesCsv, 'products');
+  assert.match(mismatch.errors[0], /duracao_min/);
+  const productsCsv = 'categoria;nome;descricao;preco;quantidade_minima;ativo\nPizzas;Mussarela;;45,00;1;sim';
+  const mismatch2 = parseImportCatalogCSV(productsCsv, 'booking');
+  assert.match(mismatch2.errors[0], /quantidade_minima/);
+  const extraCsv = 'categoria;nome;descricao;preco;quantidade_minima;ativo;extra_x\nPizzas;Mussarela;;45,00;1;sim;1';
+  const extra = parseImportCatalogCSV(extraCsv, 'products');
+  assert.match(extra.errors[0], /extra_x/);
+});
+
+test('Novas planilhas-modelo existem com BOM UTF-8 e cabeçalho válido', () => {
+  for (const [name, type] of [['modelo-alimentacao.csv', 'products'], ['modelo-orcamento.csv', 'quote']]) {
+    const raw = readFileSync(new URL('../web/portal/' + name, import.meta.url));
+    assert.equal(raw[0], 0xEF, name + ' BOM');
+    assert.equal(raw[1], 0xBB, name + ' BOM');
+    assert.equal(raw[2], 0xBF, name + ' BOM');
+    const text = raw.toString('utf8');
+    const parsed = parseImportCatalogCSV(text, type);
+    assert.deepEqual(parsed.errors, [], name + ' sem erros');
+    assert.ok(parsed.validRows.length >= 2, name + ' exemplos');
+  }
+});

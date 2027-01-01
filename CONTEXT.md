@@ -66,7 +66,7 @@ _Evitar_: trial, período de teste.
 
 **Início**: Tela de entrada do painel, no modelo do Google Forms: "Começar nova vitrine" (modelos) e "Vitrines recentes" (grade com busca). Substitui o Painel Inicial e Minhas Vitrines (spec `020-portal-forms-ux`).
 
-**Abas da vitrine**: Itens (categorias como seções e cartões de item), Pedidos (Insights e Leilões só daquela vitrine) e Configurações (seções recolhíveis, incluindo Acesso com publicação, link e equipe).
+**Abas da vitrine**: Itens (categorias como seções e cartões de item), Pedidos (Insights e Leilões só daquela vitrine) e Configurações (ajustes organizados em tópicos horizontais, incluindo Acesso com publicação, link e equipe).
 
 **Paleta da vitrine**: Uma das 8 combinações de cores com contraste AA escolhidas em Personalizar e guardadas em `structure.theme.palette`; a cor de destaque própria (`accentColor`), quando existe, vale por cima da paleta.
 
@@ -138,3 +138,12 @@ _Evitar_: robô, bot de atendimento, disparo.
 **Endereço com mapa**: Campo de endereço da vitrine com sugestões, "Usar minha localização" e um mapa em que a pessoa arrasta até o pino ficar no ponto da entrega; o ponto vai na mensagem como link do Google Maps. Usa OpenStreetMap pelo Worker, sem chave.
 
 **Plataformas de delivery**: Links da loja do negócio no iFood e no 99Food, mostrados como "Também estamos no". Não há integração com as plataformas.
+
+**Tipo do item**: Forma de negociação definida no título do item na vitrine: item à venda, item de lance, doação, troca ou cotas de apoio (em vitrines de agendamento, serviços com duração).
+
+**Foto da categoria**: Imagem opcional exibida junto ao título de uma categoria no painel e na vitrine publicada; sem imagem, a categoria mostra apenas o título.
+
+**Planilha-modelo**: Planilha CSV de referência por perfil de vitrine (alimentação, produtos, encomendas ou serviços) usada para orientar e validar a importação de itens.
+_Evitar_: modelo isolado (que designa o modelo da vitrine).
+
+**Backup de itens (JSON)**: Arquivo JSON exportado pelo painel apenas com as categorias e itens do rascunho para cópia de segurança; não se confunde com o recurso público `vitrine.json` dos planos pagos.

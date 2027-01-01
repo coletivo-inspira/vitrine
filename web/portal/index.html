@@ -939,6 +939,7 @@
               <div class="catalog-actions">
                 <button type="button" id="csv-upload-btn" class="button button-small button-secondary button-pill" aria-haspopup="dialog" aria-controls="import-guide">Importar itens</button>
                 <button type="button" id="csv-export-btn" class="button button-small button-secondary button-pill">Exportar CSV</button>
+                <button type="button" id="json-export-btn" class="button button-small button-secondary button-pill">Exportar JSON</button>
               </div>
               <dialog class="portal-dialog" id="import-guide" aria-labelledby="import-title">
                 <div class="portal-dialog-body">
@@ -956,7 +957,9 @@
                     <a id="csv-download-primary-link" href="./modelo-produtos.csv" download>Baixar modelo</a>
                     <details>
                       <summary>Todos os modelos</summary>
-                      <a href="./modelo-produtos.csv" download>Produtos e orçamentos</a>
+                      <a href="./modelo-alimentacao.csv" download>Alimentação e delivery</a>
+                      <a href="./modelo-produtos.csv" download>Produtos e vendas</a>
+                      <a href="./modelo-orcamento.csv" download>Encomendas e orçamento</a>
                       <a href="./modelo-servicos.csv" download>Serviços com duração</a>
                     </details>
                   </div>
@@ -1733,6 +1736,22 @@
         </div>
         <div class="portal-dialog-actions">
           <a id="publication-view-link" class="button button-small button-secondary button-pill" href="/loja1" target="_blank" rel="noopener noreferrer">Abrir vitrine</a>
+        </div>
+      </div>
+    </dialog>
+    <!-- Diálogo: Confirmar exclusão -->
+    <dialog id="confirm-delete-dialog" class="portal-dialog" aria-labelledby="confirm-delete-title" aria-describedby="confirm-delete-message">
+      <div class="portal-dialog-body">
+        <div class="dialog-header">
+          <h2 id="confirm-delete-title" class="portal-dialog-title">Confirmar exclusão</h2>
+          <button class="icon-button dialog-close-btn" type="button" aria-label="Fechar">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <p id="confirm-delete-message" class="portal-dialog-desc"></p>
+        <div class="portal-dialog-actions">
+          <button id="confirm-delete-cancel" type="button" class="button button-small button-secondary button-pill dialog-close-btn">Cancelar</button>
+          <button id="confirm-delete-accept" type="button" class="button button-small button-pill">Excluir</button>
         </div>
       </div>
     </dialog>

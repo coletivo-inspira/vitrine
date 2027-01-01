@@ -42,6 +42,12 @@ export function createSettingsTabs(root, navigate) {
     const tab = event.target.closest('[role="tab"]');
     if (tab && tab !== active?.tab) navigate(tab.dataset.topic);
   });
+  root.addEventListener('click', event => {
+    const summary = event.target.closest('.settings-panel > details.config-section:not(#publication-history) > summary');
+    if (summary && !event.target.closest('button, a, input, select, textarea')) {
+      event.preventDefault();
+    }
+  });
   list.addEventListener('keydown', event => {
     const tabs = entries.map(entry => entry.tab).filter(tab => !tab.hidden);
     const index = tabs.indexOf(event.target);

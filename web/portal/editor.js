@@ -61,7 +61,8 @@ import {
   QUOTA_TEXT_MAX_LENGTH,
   findProhibitedQuotaTerm
 } from '../assets/quota-rules.mjs';
-import { exportCatalogToCSV } from './csv-catalog.js';
+import { exportCatalogToCSV, exportCatalogToJSON } from './csv-catalog.js';
+import { createItemTypeChoiceGrid } from './item-type-picker.mjs';
 import { bindImportGuide } from './import-guide.mjs';
 
 let currentSite = null;
@@ -242,8 +243,13 @@ const timeslotsStatusNote = globalThis.document?.getElementById('timeslots-statu
 // CSV Tool Elements
 const csvDownloadPrimaryLink = globalThis.document?.getElementById('csv-download-primary-link');
 const csvExportBtn = globalThis.document?.getElementById('csv-export-btn');
+const jsonExportBtn = globalThis.document?.getElementById('json-export-btn');
 const csvUploadBtn = globalThis.document?.getElementById('csv-upload-btn');
 const importGuide = globalThis.document?.getElementById('import-guide');
+const confirmDeleteDialog = globalThis.document?.getElementById('confirm-delete-dialog');
+const confirmDeleteTitle = globalThis.document?.getElementById('confirm-delete-title');
+const confirmDeleteMessage = globalThis.document?.getElementById('confirm-delete-message');
+const confirmDeleteAccept = globalThis.document?.getElementById('confirm-delete-accept');
 
 function getCatalogDefaults(catalogType = 'products', businessName = 'Vitrine', template = 'products-v1') {
   const safeName = businessName && businessName.trim() ? businessName.trim() : 'Vitrine';
@@ -579,13 +585,23 @@ function openEditorSection(tabId, targetId) {
 
 function updateCsvModelLink() {
   if (!csvDownloadPrimaryLink || !currentDraft) return;
-  const isBooking = currentDraft.content?.catalogType === 'booking';
-  const fileName = isBooking ? 'modelo-servicos.csv' : 'modelo-produtos.csv';
+  const catalogType = currentDraft.content?.catalogType;
+  const storefrontType = currentDraft.content?.storefrontType;
+  let fileName = 'modelo-produtos.csv';
+  let label = 'Baixar planilha-modelo (produtos)';
+  if (catalogType === 'booking') {
+    fileName = 'modelo-servicos.csv';
+    label = 'Baixar planilha-modelo (serviços)';
+  } else if (catalogType === 'quote') {
+    fileName = 'modelo-orcamento.csv';
+    label = 'Baixar planilha-modelo (orçamento)';
+  } else if (storefrontType === 'food') {
+    fileName = 'modelo-alimentacao.csv';
+    label = 'Baixar planilha-modelo (alimentação)';
+  }
   csvDownloadPrimaryLink.href = `./${fileName}`;
   csvDownloadPrimaryLink.setAttribute('download', fileName);
-  csvDownloadPrimaryLink.textContent = isBooking
-    ? 'Baixar modelo (serviços)'
-    : 'Baixar modelo (produtos)';
+  csvDownloadPrimaryLink.textContent = label;
 }
 
 function setupEditorEvents() {
@@ -653,6 +669,7 @@ function setupEditorEvents() {
   editorStorefrontType?.addEventListener('change', () => {
     if (!currentDraft) return;
     currentDraft.content.storefrontType = editorStorefrontType.value;
+    updateCsvModelLink();
     updateDraftAndPreview();
   });
 
@@ -1076,6 +1093,20 @@ function setupEditorEvents() {
     const link = document.createElement('a');
     link.href = url;
     link.setAttribute('download', `vitrine-${currentSite.slug}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  });
+
+  jsonExportBtn?.addEventListener('click', () => {
+    if (!currentDraft) return;
+    const jsonContent = exportCatalogToJSON(currentDraft.content);
+    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `vitrine-${currentSite.slug}-itens.json`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1580,6 +1611,35 @@ function moveByDrag(category, item, target, after) {
   row.querySelector('.sort-grip')?.focus();
 }
 
+let pendingConfirmAction = null;
+function confirmDestructiveAction({ title, message, onConfirm, triggerEl = null }) {
+  if (confirmDeleteDialog && confirmDeleteAccept && typeof confirmDeleteDialog.showModal === 'function') {
+    if (confirmDeleteTitle) confirmDeleteTitle.textContent = title;
+    if (confirmDeleteMessage) confirmDeleteMessage.textContent = message;
+    pendingConfirmAction = onConfirm;
+    confirmDeleteAccept.onclick = () => {
+      const action = pendingConfirmAction;
+      pendingConfirmAction = null;
+      closeDialog(confirmDeleteDialog);
+      action?.();
+    };
+    openDialog(confirmDeleteDialog, triggerEl);
+    return;
+  }
+  if (!globalThis.confirm || globalThis.confirm(message)) onConfirm();
+}
+
+function categoryIconButton(iconHref, ariaLabel, onClick, extraClass = '') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = extraClass ? `icon-btn ${extraClass}` : 'icon-btn';
+  button.setAttribute('aria-label', ariaLabel);
+  button.title = ariaLabel;
+  button.innerHTML = `<svg width="18" height="18" aria-hidden="true"><use href="${iconHref}"/></svg>`;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
 function createCategorySection(category, catIndex, total) {
   const section = document.createElement('div');
   section.className = 'category-block items-section-header';
@@ -1628,19 +1688,23 @@ function createCategorySection(category, catIndex, total) {
   if (currentIsOnline && ['owner', 'admin', 'editor'].includes(currentSite.role)) {
     controls.appendChild(quickToggleButton(category, 'category'));
   }
-  const moveUpBtn = sectionButton('↑', `Mover categoria ${displayName} para cima`, () => moveCategory(catIndex, -1));
+  const moveUpBtn = categoryIconButton('#icon-up', `Mover categoria ${displayName} para cima`, () => moveCategory(catIndex, -1));
   moveUpBtn.disabled = catIndex === 0;
-  const moveDownBtn = sectionButton('↓', `Mover categoria ${displayName} para baixo`, () => moveCategory(catIndex, 1));
+  const moveDownBtn = categoryIconButton('#icon-down', `Mover categoria ${displayName} para baixo`, () => moveCategory(catIndex, 1));
   moveDownBtn.disabled = catIndex === total - 1;
-  const deleteCatBtn = sectionButton('Excluir', `Excluir categoria ${displayName}`, () => {
+  const deleteCatBtn = categoryIconButton('#icon-trash', `Excluir categoria ${displayName}`, () => {
     if (category.items && category.items.length > 0) {
-      if (!confirm(`Deseja excluir a categoria "${category.name || 'sem nome'}" e seus ${category.items.length} itens?`)) {
-        return;
-      }
+      confirmDestructiveAction({
+        title: 'Excluir categoria',
+        message: `Deseja excluir a categoria "${category.name || 'sem nome'}" e seus ${category.items.length} itens?`,
+        triggerEl: deleteCatBtn,
+        onConfirm: () => deleteCategory(catIndex)
+      });
+      return;
     }
     deleteCategory(catIndex);
-  });
-  const copyButton = sectionButton('Copiar', '', () => duplicateCategory(catIndex));
+  }, 'trash-color-btn');
+  const copyButton = categoryIconButton('#icon-copy', `Copiar categoria ${displayName}`, () => duplicateCategory(catIndex));
   controls.append(moveUpBtn, moveDownBtn, copyButton, deleteCatBtn);
   const photo = currentIsOnline && ['owner', 'admin', 'editor'].includes(currentSite.role) ? categoryPhoto(category) : null;
   if (photo) section.append(photo);
@@ -1654,9 +1718,13 @@ function createCategorySection(category, catIndex, total) {
     const name = titleInput.value.trim() || 'sem nome';
     addButton.setAttribute('aria-label', 'Adicionar item em ' + name);
     moveUpBtn.setAttribute('aria-label', 'Mover categoria ' + name + ' para cima');
+    moveUpBtn.title = moveUpBtn.getAttribute('aria-label');
     moveDownBtn.setAttribute('aria-label', 'Mover categoria ' + name + ' para baixo');
+    moveDownBtn.title = moveDownBtn.getAttribute('aria-label');
     copyButton.setAttribute('aria-label', 'Copiar categoria ' + name);
+    copyButton.title = copyButton.getAttribute('aria-label');
     deleteCatBtn.setAttribute('aria-label', 'Excluir categoria ' + name);
+    deleteCatBtn.title = deleteCatBtn.getAttribute('aria-label');
     section.querySelector('.sort-grip').setAttribute('aria-label', 'Arrastar categoria ' + name);
   }
   titleInput.addEventListener('input', reveal);
@@ -1731,6 +1799,8 @@ function renderItems() {
 }
 
 const unnamedNewItems = new WeakSet();
+const progressiveNewItems = new WeakSet();
+let lastCollapsedItem = { id: null, at: 0 };
 
 function itemModeSelect(id, value, choose) {
   const select = document.createElement('select');
@@ -1784,7 +1854,11 @@ function startNewItem(category, type = 'price') {
     section.querySelector('[aria-label^="Adicionar item em"]')?.focus();
   });
   header.append(title, select, cancel);
-  card.appendChild(header);
+  const grid = createItemTypeChoiceGrid((mode) => {
+    selectedCategoryForItems = category.id;
+    addItem(type, mode);
+  });
+  card.append(header, grid);
   section.appendChild(card);
   select.focus();
 }
@@ -1800,7 +1874,15 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     const grip = sortHandle(itemsContainer, card, 'item ' + card.dataset.label, (target, after) => moveByDrag(category, item, target, after));
 
     const toggleItem = () => {
-      activeEditingItemId = isEditing ? null : item.id;
+      if (isEditing) {
+        lastCollapsedItem = { id: item.id, at: Date.now() };
+        progressiveNewItems.delete(item);
+        activeEditingItemId = null;
+      } else {
+        if (lastCollapsedItem.id === item.id && Date.now() - lastCollapsedItem.at < 350) return;
+        lastCollapsedItem = { id: null, at: 0 };
+        activeEditingItemId = item.id;
+      }
       selectedCategoryForItems = category.id;
       renderItems();
       document.getElementById(card.id)?.querySelector('.item-toggle')?.focus({ preventScroll: true });
@@ -2007,11 +2089,15 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     nameInput.placeholder = 'Ex: Margherita Verace';
     const prompt = document.createElement('small');
     prompt.textContent = 'Digite o nome para abrir os detalhes.';
-    card.classList.toggle('is-naming', unnamedNewItems.has(item));
+    const isUnnamed = unnamedNewItems.has(item);
+    const isProgressive = !isUnnamed && progressiveNewItems.has(item);
+    card.classList.toggle('is-naming', isUnnamed);
+    card.classList.toggle('is-progressive-details', isProgressive);
     nameInput.addEventListener('input', () => {
       item.name = nameInput.value;
       if (item.name.trim() && unnamedNewItems.delete(item)) {
         card.classList.remove('is-naming');
+        if (progressiveNewItems.has(item)) card.classList.add('is-progressive-details');
         prompt.remove();
       }
       toggle.textContent = nameInput.value || 'Novo item';
@@ -2019,15 +2105,13 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     });
     gName.appendChild(lName);
     gName.appendChild(nameInput);
-    if (unnamedNewItems.has(item)) gName.appendChild(prompt);
+    if (isUnnamed) gName.appendChild(prompt);
     fields.appendChild(gName);
 
     const termWarning = document.createElement('p');
     termWarning.className = 'item-quota-term-warning item-fields-full';
     termWarning.setAttribute('role', 'status');
     fields.appendChild(termWarning);
-
-    renderItemVisibilityField(item, fields);
 
     // Column 2: Preço / Lance mínimo / Condições / Aceito em troca
     const showPriceField =
@@ -2185,28 +2269,7 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
       fields.appendChild(gDesc);
     }
 
-    // Min Quantity (if enabled)
-    if (comp.minQuantity) {
-      const gMin = document.createElement('div');
-      gMin.className = 'form-group';
-      const lMin = document.createElement('label');
-      lMin.setAttribute('for', `item-min-${item.id}`);
-      lMin.textContent = 'Quantidade mínima';
-      const minInput = document.createElement('input');
-      minInput.type = 'number';
-      minInput.id = `item-min-${item.id}`;
-      minInput.className = 'item-input input-styled-height';
-      minInput.min = '1';
-      minInput.max = '99';
-      minInput.value = String(item.minQuantity || 1);
-      minInput.addEventListener('input', () => {
-        item.minQuantity = Math.max(1, Math.min(99, parseInt(minInput.value, 10) || 1));
-        updateDraftAndPreview();
-      });
-      gMin.appendChild(lMin);
-      gMin.appendChild(minInput);
-      fields.appendChild(gMin);
-    }
+    // Min Quantity (if enabled) goes inside advanced fields below
 
     // Duration Minutes (if enabled)
     if (comp.durationMinutes) {
@@ -2311,14 +2374,52 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
       fields.appendChild(gPhoto);
     }
 
-    renderPaymentLinkField(item, fields, {
+    const visibilityLabel = ITEM_VISIBILITY_STATES.find((state) => state.value === itemVisibilityState(item))?.label || 'Disponível';
+    const moreFieldsBtn = document.createElement('button');
+    moreFieldsBtn.type = 'button';
+    moreFieldsBtn.className = 'button button-small button-secondary button-pill item-fields-full item-advanced-toggle';
+    moreFieldsBtn.textContent = `Mais opções e visibilidade (${visibilityLabel})`;
+    const advancedFields = document.createElement('div');
+    advancedFields.className = 'item-advanced-fields';
+    moreFieldsBtn.addEventListener('click', () => {
+      progressiveNewItems.delete(item);
+      card.classList.remove('is-progressive-details');
+    });
+    fields.appendChild(moreFieldsBtn);
+    fields.appendChild(advancedFields);
+
+    renderItemVisibilityField(item, advancedFields);
+
+    if (comp.minQuantity) {
+      const gMin = document.createElement('div');
+      gMin.className = 'form-group';
+      const lMin = document.createElement('label');
+      lMin.setAttribute('for', `item-min-${item.id}`);
+      lMin.textContent = 'Quantidade mínima';
+      const minInput = document.createElement('input');
+      minInput.type = 'number';
+      minInput.id = `item-min-${item.id}`;
+      minInput.className = 'item-input input-styled-height';
+      minInput.min = '1';
+      minInput.max = '99';
+      minInput.value = String(item.minQuantity || 1);
+      minInput.addEventListener('input', () => {
+        item.minQuantity = Math.max(1, Math.min(99, parseInt(minInput.value, 10) || 1));
+        updateDraftAndPreview();
+      });
+      gMin.appendChild(lMin);
+      gMin.appendChild(minInput);
+      advancedFields.appendChild(gMin);
+    }
+
+    renderPaymentLinkField(item, advancedFields, {
       onChange: updateDraftAndPreview,
       priceMode: itemPriceMode,
       soon: itemVisibilityState(item) === 'soon'
     });
 
     if (currentDraft.content.catalogType !== 'booking') {
-      renderItemOptionsField(item, fields, {
+      renderItemOptionsField(item, advancedFields, {
         onChange: updateDraftAndPreview,
         priceMode: itemPriceMode,
         rerender: renderItems
@@ -2331,6 +2432,10 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
       isOnline: () => currentIsOnline,
       notify: showFeedback
     });
+    const pageFieldNode = fields.lastElementChild;
+    if (pageFieldNode && pageFieldNode !== advancedFields && pageFieldNode !== moreFieldsBtn) {
+      advancedFields.appendChild(pageFieldNode);
+    }
 
     const refreshTermWarning = () => {
       const term = findProhibitedQuotaTerm(
@@ -2375,7 +2480,13 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     trashBtn.innerHTML = `<svg width="18" height="18"><use href="#icon-trash"/></svg>`;
     trashBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (item.name && !confirm(`Deseja excluir o item "${item.name}"?`)) {
+      if (item.name?.trim()) {
+        confirmDestructiveAction({
+          title: 'Excluir item',
+          message: `Deseja excluir o item "${item.name}"?`,
+          triggerEl: trashBtn,
+          onConfirm: () => removeItem(category.id, itemIdx)
+        });
         return;
       }
       removeItem(category.id, itemIdx);
@@ -2818,6 +2929,7 @@ function addItem(type = 'price', priceMode = 'fixed') {
   if (currentDraft.content.components?.durationMinutes) item.durationMinutes = 30;
 
   unnamedNewItems.add(item);
+  progressiveNewItems.add(item);
   category.items.push(item);
   activeEditingItemId = item.id;
   renderItems();

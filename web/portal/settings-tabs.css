@@ -52,3 +52,16 @@
   font-weight: 600;
   min-height: 44px;
 }
+
+.settings-panel > details.config-section:not(#publication-history) > summary {
+  list-style: none;
+  cursor: default;
+}
+
+.settings-panel > details.config-section:not(#publication-history) > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-panel > details.config-section:not(#publication-history) > summary::after {
+  display: none;
+}

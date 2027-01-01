@@ -38,3 +38,36 @@
   border-left: 2px solid;
   transform: rotate(45deg);
 }
+.item-type-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.item-type-choice {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--paper);
+  text-align: left;
+  cursor: pointer;
+}
+.item-type-choice:hover,
+.item-type-choice:focus-visible {
+  border-color: var(--orange);
+  background: var(--apricot);
+}
+.item-advanced-toggle {
+  justify-self: start;
+  margin-top: 4px;
+}
+.item-block.is-progressive-details .item-advanced-fields {
+  display: none;
+}
+.item-block:not(.is-progressive-details) .item-advanced-toggle {
+  display: none;
+}
+.item-advanced-fields {
+  display: contents;
+}
