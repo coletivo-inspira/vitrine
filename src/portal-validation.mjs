@@ -1811,6 +1811,7 @@ export function validateDraftContent(content, options = {}) {
       if (category.name !== undefined) {
         assertNoDangerousTextPayload(category.name, 422, 'INVALID_CATEGORY');
       }
+      if (category.imageUrl !== undefined) validateSafePublicHttpsUrl(category.imageUrl);
       if (category.items !== undefined && !Array.isArray(category.items)) {
         throw new PortalValidationError(
           422,

@@ -439,6 +439,7 @@ export class StorefrontRenderer {
       normalized.push({
         id: cat.id ? slugifyCategoryId(String(cat.id), idx) : slugifyCategoryId(cat.name, idx),
         name: (cat.name && String(cat.name).trim()) || `Categoria ${idx + 1}`,
+        ...(cat.imageUrl ? { imageUrl: cat.imageUrl } : {}),
         items: visibleItems
       });
     });
@@ -885,6 +886,15 @@ export class StorefrontRenderer {
       countSpan.textContent =
         cat.items.length === 1 ? '1 opção' : `${cat.items.length} opções`;
 
+      if (cat.imageUrl && /^https:\/\//i.test(cat.imageUrl)) {
+        const photo = document.createElement('img');
+        photo.className = 'category-photo';
+        photo.width = photo.height = 48;
+        photo.loading = 'lazy';
+        photo.alt = '';
+        photo.src = cat.imageUrl;
+        catHeader.appendChild(photo);
+      }
       catHeader.appendChild(h2);
       catHeader.appendChild(countSpan);
       catSec.appendChild(catHeader);

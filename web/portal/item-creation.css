@@ -1,0 +1,40 @@
+.item-type-picker .item-header-row {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.item-header-row .item-mode-select {
+  flex: 1 1 13rem;
+  min-width: 0;
+  max-width: min(100%, 19rem);
+  min-height: 44px;
+  font-size: 1rem;
+}
+.item-block.is-naming .item-fields > :not(:first-child),
+.item-block.is-naming .item-header-actions,
+.item-block.is-naming .item-card-footer .icon-btn:not(.trash-color-btn) {
+  display: none;
+}
+.item-header-row {
+  cursor: pointer;
+}
+.item-bold-title .item-toggle {
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.item-bold-title .item-toggle::after {
+  content: "";
+  display: inline-block;
+  width: .45rem;
+  height: .45rem;
+  margin-left: .65rem;
+  border-top: 2px solid;
+  border-left: 2px solid;
+  transform: rotate(45deg);
+}

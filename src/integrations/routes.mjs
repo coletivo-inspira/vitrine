@@ -22,7 +22,7 @@ const PROVIDER_DOMAINS = Object.freeze({
 });
 
 const SITE_LIST_PATH = /^\/api\/sites\/([^/]+)\/integrations\/?$/;
-const SITE_ACTION_PATH = /^\/api\/sites\/([^/]+)\/integrations\/([^/]+)\/(connect|callback|disconnect|sync)\/?$/;
+const SITE_ACTION_PATH = /^\/api\/sites\/([^/]+)\/integrations\/([^/]+)\/(connect|callback|disconnect|sync|preview)\/?$/;
 const GLOBAL_CALLBACK_PATH = /^\/api\/integrations\/([^/]+)\/callback\/?$/;
 const STATE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const SAFE_ERROR_CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -663,8 +663,9 @@ async function handleDisconnect({ route, request, url, method, store, env, deps 
 }
 
 async function handleSync({ route, request, url, method, store, env, deps }) {
+  const preview = route.action === 'preview';
   if (method !== 'POST') throw new PortalValidationError(405, 'METHOD_NOT_ALLOWED', 'Use POST.');
-  const guard = deps.guardMutation?.(request, url, { requireOrigin: true, requireJson: false });
+  const guard = deps.guardMutation?.(request, url, { requireOrigin: true, requireJson: preview });
   if (guard) return guard;
   const user = await deps.resolveUser();
   if (!user) throw new PortalValidationError(401, 'UNAUTHORIZED', 'Sessão inválida ou expirada.');
@@ -690,6 +691,12 @@ async function handleSync({ route, request, url, method, store, env, deps }) {
   }
 
   const nowFn = typeof deps?.now === 'function' ? deps.now : () => Date.now();
+  if (preview) {
+    const body = await readOptionalJson(request, deps);
+    if (!body?.merchantId || body.merchantId !== creds.externalAccountId) {
+      throw new PortalValidationError(409, 'IFOOD_STORE_MISMATCH', 'O link não corresponde à loja conectada. Confira o endereço e a conta do iFood.');
+    }
+  }
   const startedAt = new Date(nowFn()).toISOString();
   const aad = { siteId: route.siteId, provider, externalAccountId: creds.externalAccountId };
   const { clientId, clientSecret } = providerCredentials(provider, env);
@@ -785,7 +792,7 @@ async function handleSync({ route, request, url, method, store, env, deps }) {
       appShopId: creds.externalAccountId,
       storeUrl: creds.storeUrl
     });
-    catalog = typeof adapter.normalizeCatalog === 'function' && !Array.isArray(rawCatalog?.categories)
+    catalog = typeof adapter.normalizeCatalog === 'function' && (preview || !Array.isArray(rawCatalog?.categories))
       ? adapter.normalizeCatalog(rawCatalog, {
           merchantId: creds.externalAccountId,
           storeUrl: creds.storeUrl,
@@ -803,6 +810,27 @@ async function handleSync({ route, request, url, method, store, env, deps }) {
     }
     await recordFailure(sanitizeErrorCode(error, 'CATALOG_FETCH_FAILED'));
     throw new PortalValidationError(502, 'INTEGRATION_SYNC_FAILED', 'Não foi possível sincronizar o catálogo do parceiro agora.');
+  }
+
+  if (preview) {
+    const categories = (catalog?.categories ?? []).map(category => ({
+      id: category.externalCategoryId,
+      name: category.name,
+      items: (category.items ?? []).map(item => ({
+        id: item.externalItemId || item.id,
+        name: item.name,
+        description: item.description,
+        priceCents: item.priceCents,
+        active: item.active,
+        sizes: item.sizes?.map(({ id, label, priceCents }) => ({ id, label, priceCents })),
+        halfAndHalf: item.halfAndHalf,
+        extras: item.extras && {
+          label: item.extras.label,
+          choices: item.extras.choices.map(({ id, label, priceCents, prices }) => ({ id, label, priceCents, prices }))
+        }
+      }))
+    }));
+    return deps.respond(200, { provider, merchantId: creds.externalAccountId, categories }, NO_STORE);
   }
 
   let syncResult = {
@@ -905,7 +933,7 @@ export async function handleIntegrationRoute({ route, request, url, method, stor
     if (route.action === 'connect') return handleConnect({ route, request, url, method, store, env, deps: fullDeps });
     if (route.action === 'callback') return handleSiteCallback({ route, request, url, method, store, env, deps: fullDeps });
     if (route.action === 'disconnect') return handleDisconnect({ route, request, url, method, store, env, deps: fullDeps });
-    if (route.action === 'sync') return handleSync({ route, request, url, method, store, env, deps: fullDeps });
+    if (route.action === 'sync' || (route.action === 'preview' && route.provider === 'ifood')) return handleSync({ route, request, url, method, store, env, deps: fullDeps });
   }
   throw new PortalValidationError(404, 'NOT_FOUND', 'Rota de integração não encontrada.');
 }

@@ -188,7 +188,7 @@ export function parseRoute(hash = '') {
   if (Object.hasOwn(SIMPLE_ROUTES, raw)) return { section: SIMPLE_ROUTES[raw] };
   if (/^#\/convite\/[^/]+$/.test(raw)) return { section: 'convite' };
 
-  const vitrineMatch = raw.match(/^#\/v\/([^/?#]+)(?:\/([a-z]+))?\/?$/);
+  const vitrineMatch = raw.match(/^#\/v\/([^/?#]+)(?:\/([a-z]+)(?:\/([a-z-]+))?)?\/?$/);
   if (vitrineMatch) {
     let siteId;
     try {
@@ -197,6 +197,9 @@ export function parseRoute(hash = '') {
       return { section: 'inicio', unknown: true };
     }
     const tab = vitrineMatch[2] || 'itens';
+    const topic = vitrineMatch[3];
+    if (topic && tab !== 'config') return { section: 'inicio', unknown: true };
+    if (topic) return { section: 'editor', siteId, tab, topic };
     if (!VITRINE_TABS.has(tab)) return { section: 'editor', siteId, tab: 'itens', redirectTab: true };
     return { section: 'editor', siteId, tab };
   }
@@ -211,8 +214,9 @@ export function getSectionFromHash(hash) {
   return parseRoute(hash).section;
 }
 
-export function vitrineHash(siteId, tab = 'itens') {
-  return `#/v/${encodeURIComponent(siteId)}/${VITRINE_TABS.has(tab) ? tab : 'itens'}`;
+export function vitrineHash(siteId, tab = 'itens', topic = '') {
+  const suffix = tab === 'config' && /^[a-z-]+$/.test(topic) ? '/' + topic : '';
+  return `#/v/${encodeURIComponent(siteId)}/${VITRINE_TABS.has(tab) ? tab : 'itens'}${suffix}`;
 }
 
 export function routeRedirectTarget(route, context = { activeSite, sites }) {
@@ -325,11 +329,11 @@ export async function handleRouting() {
     const needsLoad = !isEditorShowingSite(site.id);
     activeSite = site;
     showSection('editor');
-    showEditorTab(route.tab);
+    showEditorTab(route.tab, route.topic);
     if (needsLoad) {
       await loadEditor(site, isOnline);
       if (token !== routeToken) return;
-      showEditorTab(route.tab);
+      showEditorTab(route.tab, route.topic);
     }
     if (route.tab === 'pedidos') loadPedidosForActiveSite();
     return;

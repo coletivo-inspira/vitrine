@@ -1,3 +1,4 @@
+import { sortHandle } from './catalog-sort.mjs';
 import {
   canChooseStructurePalette,
   getStructurePalette,
@@ -5,6 +6,7 @@ import {
   setStructurePalette
 } from './showcase-structure.js';
 import { renderPalettePicker } from './palette-picker.mjs';
+import { createSettingsTabs } from './settings-tabs.mjs';
 import { confirmDomainDisconnect } from './site-lifecycle.js';
 import {
   bindMenu,
@@ -59,12 +61,8 @@ import {
   QUOTA_TEXT_MAX_LENGTH,
   findProhibitedQuotaTerm
 } from '../assets/quota-rules.mjs';
-import {
-  parseImportCatalogCSV,
-  applyCSVToCatalog,
-  exportCatalogToCSV,
-  validateCatalogLimits
-} from './csv-catalog.js';
+import { exportCatalogToCSV } from './csv-catalog.js';
+import { bindImportGuide } from './import-guide.mjs';
 
 let currentSite = null;
 let currentIsOnline = false;
@@ -80,7 +78,7 @@ let autosaveBlocked = false;
 
 const AUTOSAVE_DELAY_MS = 1500;
 const LIMIT_WARNING_RATIO = 0.8;
-const MAX_ACTIVE_ITEMS = 20;
+function activeLimit() { return currentSite?.entitlements?.maxActiveItems ?? currentSite?.limits?.maxActiveItems ?? 20; }
 const MAX_TOTAL_ITEMS = 100;
 const MAX_DRAFT_BYTES = 262144;
 const KEEPALIVE_MAX_BYTES = 60000;
@@ -139,7 +137,6 @@ const publishLinkInput = globalThis.document?.getElementById('publish-link-input
 const publishCopyBtn = globalThis.document?.getElementById('publish-copy-btn');
 const publicLinkInput = globalThis.document?.getElementById('public-link-input');
 const copyPublicLinkBtn = globalThis.document?.getElementById('copy-public-link-btn');
-const csvUploadMenuItem = globalThis.document?.getElementById('csv-upload-menu-item');
 const editorLimits = globalThis.document?.getElementById('editor-limits');
 const editorTabList = globalThis.document?.querySelector('.vitrine-tabs');
 const editorPanels = {
@@ -147,6 +144,7 @@ const editorPanels = {
   pedidos: globalThis.document?.getElementById('panel-pedidos'),
   config: globalThis.document?.getElementById('panel-config')
 };
+const settingsTabs = createSettingsTabs(editorPanels.config, topic => goToTab('config', topic));
 const configAcesso = globalThis.document?.getElementById('config-acesso');
 const configAtendimentoSummary = globalThis.document?.getElementById('config-atendimento-summary');
 const configPedidoSummary = globalThis.document?.getElementById('config-pedido-summary');
@@ -245,13 +243,7 @@ const timeslotsStatusNote = globalThis.document?.getElementById('timeslots-statu
 const csvDownloadPrimaryLink = globalThis.document?.getElementById('csv-download-primary-link');
 const csvExportBtn = globalThis.document?.getElementById('csv-export-btn');
 const csvUploadBtn = globalThis.document?.getElementById('csv-upload-btn');
-const csvFileInput = globalThis.document?.getElementById('csv-file-input');
-const csvFileName = globalThis.document?.getElementById('csv-file-name');
-const csvPreviewContainer = globalThis.document?.getElementById('csv-preview-container');
-const csvSummaryText = globalThis.document?.getElementById('csv-summary-text');
-const csvErrorsList = globalThis.document?.getElementById('csv-errors-list');
-const csvApplyBtn = globalThis.document?.getElementById('csv-apply-btn');
-const csvCancelBtn = globalThis.document?.getElementById('csv-cancel-btn');
+const importGuide = globalThis.document?.getElementById('import-guide');
 
 function getCatalogDefaults(catalogType = 'products', businessName = 'Vitrine', template = 'products-v1') {
   const safeName = businessName && businessName.trim() ? businessName.trim() : 'Vitrine';
@@ -390,6 +382,8 @@ export function normalizeDraftForEditor(rawContent, site = {}) {
       if (!item.id) {
         item.id = `item-${catIdx + 1}-${itemIdx + 1}`;
       }
+      delete item._showPrice;
+      delete item._showPhoto;
       if (item.active === undefined) {
         item.active = item.available !== false;
       }
@@ -473,7 +467,7 @@ export async function loadEditor(site, isOnline) {
 
   if (conflictBanner) conflictBanner.hidden = true;
   if (publicationStatusBar) publicationStatusBar.hidden = true;
-  if (csvPreviewContainer) csvPreviewContainer.hidden = true;
+  if (importGuide?.open) closeDialog(importGuide);
 
   if (editorBusinessName) editorBusinessName.value = site.name || '';
   if (editorSiteSlug) editorSiteSlug.textContent = `vitrine.inspira.dev.br/${site.slug}`;
@@ -540,7 +534,7 @@ export function resolveEditorTab(tabId) {
   return LEGACY_EDITOR_TABS[tabId] ?? 'itens';
 }
 
-export function showEditorTab(tabId) {
+export function showEditorTab(tabId, topic) {
   const target = resolveEditorTab(tabId);
   editorTabList?.querySelectorAll('[role="tab"]').forEach((tab) => {
     const isMatch = tab.dataset.tab === target;
@@ -551,21 +545,25 @@ export function showEditorTab(tabId) {
   for (const [name, panel] of Object.entries(editorPanels)) {
     if (panel) panel.hidden = name !== target;
   }
-  if (target === 'config') refreshChannelsPanel();
+  if (target === 'config') {
+    settingsTabs?.show(topic);
+    if (topic === 'canais') refreshChannelsPanel();
+  }
   if (target === 'pedidos') refreshDispatchPanel();
   return target;
 }
 
-function goToTab(tabId) {
-  const target = showEditorTab(tabId);
+function goToTab(tabId, topic) {
+  const target = showEditorTab(tabId, topic);
   if (!currentSite || !globalThis.window) return;
-  const hash = vitrineHash(currentSite.id, target);
+  const hash = vitrineHash(currentSite.id, target, topic);
   if (globalThis.window.location.hash !== hash) globalThis.window.location.hash = hash;
 }
 
 function openEditorSection(tabId, targetId) {
-  goToTab(tabId);
   const target = globalThis.document?.getElementById(targetId);
+  const topic = target?.closest?.('.settings-panel')?.id.slice('settings-'.length);
+  goToTab(tabId, topic);
   if (!target || target.hidden) return;
   for (let parent = target.parentElement?.closest('details'); parent; parent = parent.parentElement?.closest('details')) {
     parent.open = true;
@@ -650,10 +648,6 @@ function setupEditorEvents() {
   copyPublicLinkBtn?.addEventListener('click', async () => {
     const ok = await copyToClipboard(publicLinkInput?.value || '');
     showFeedback(ok ? 'Link da vitrine copiado.' : 'Não foi possível copiar o link.', ok ? 'success' : 'error');
-  });
-
-  csvUploadMenuItem?.addEventListener('click', () => {
-    csvFileInput?.click();
   });
 
   editorStorefrontType?.addEventListener('change', () => {
@@ -766,7 +760,8 @@ function setupEditorEvents() {
     if (!currentDraft.content.categories || currentDraft.content.categories.length === 0) {
       addCategory('Geral');
     }
-    addItem('photo');
+    const category = currentDraft.content.categories.find((cat) => cat.id === selectedCategoryForItems);
+    if (category) startNewItem(category, 'photo');
   });
 
   // Close the add-item dropdown when clicking outside
@@ -1080,94 +1075,33 @@ function setupEditorEvents() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `cardapio-${currentSite.slug}.csv`);
+    link.setAttribute('download', `vitrine-${currentSite.slug}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   });
 
-  csvUploadBtn?.addEventListener('click', () => {
-    csvFileInput?.click();
-  });
-
-  csvCancelBtn?.addEventListener('click', () => {
-    if (csvFileInput) csvFileInput.value = '';
-    if (csvPreviewContainer) csvPreviewContainer.hidden = true;
-  });
-
-  csvFileInput?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file || !currentDraft) return;
-
-    if (csvFileName) {
-      csvFileName.textContent = `Arquivo: ${file.name}`;
+  csvUploadBtn?.addEventListener('click', () => openDialog(importGuide, csvUploadBtn));
+  bindImportGuide(importGuide, {
+    isOnline: () => currentIsOnline,
+    authorize: (action, body) => portalRequest('/api/sites/' + encodeURIComponent(currentSite.id) + '/integrations/ifood/' + action, {
+      method: 'POST', body: JSON.stringify(body)
+    }),
+    fetchMenu: merchantId => portalRequest('/api/sites/' + encodeURIComponent(currentSite.id) + '/integrations/ifood/preview', {
+      method: 'POST', body: JSON.stringify({ merchantId })
+    }),
+    activeLimit,
+    getContent: () => currentDraft.content,
+    commit: (content, imported) => {
+      currentDraft.content = content;
+      if (imported) {
+        closeDialog(importGuide);
+        selectedCategoryForItems = content.categories[0]?.id || null;
+      }
+      initializeEditorWorkspace();
+      if (imported) showFeedback('Itens aplicados ao rascunho. A publicação continua manual.', 'success');
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = String(event.target?.result || '');
-      const result = parseImportCatalogCSV(
-        text,
-        currentDraft.content.catalogType,
-        currentDraft.content
-      );
-
-      if (csvPreviewContainer) csvPreviewContainer.hidden = false;
-      if (csvSummaryText) {
-        csvSummaryText.textContent = `${result.summary.validCount} válidas · ${result.summary.errorCount} com erro`;
-      }
-
-      if (csvErrorsList) {
-        csvErrorsList.replaceChildren();
-        if (result.errors.length > 0) {
-          csvErrorsList.hidden = false;
-          const heading = document.createElement('h4');
-          heading.textContent = 'Ajustes necessários na planilha:';
-          csvErrorsList.appendChild(heading);
-
-          result.errors.forEach((err) => {
-            const rowErr = document.createElement('div');
-            rowErr.className = 'csv-error-item';
-            rowErr.textContent = err;
-            csvErrorsList.appendChild(rowErr);
-          });
-        } else {
-          csvErrorsList.hidden = true;
-        }
-      }
-
-      if (csvApplyBtn) {
-        csvApplyBtn.disabled = result.validRows.length === 0;
-        csvApplyBtn.onclick = () => {
-          const selectedMode =
-            document.querySelector('input[name="csv-import-mode"]:checked')?.value || 'merge';
-          const candidateContent = applyCSVToCatalog(
-            currentDraft.content,
-            result.validRows,
-            selectedMode
-          );
-
-          const limitCheck = validateCatalogLimits(candidateContent);
-          if (!limitCheck.ok) {
-            showFeedback(limitCheck.message, 'error');
-            return;
-          }
-
-          currentDraft.content = candidateContent;
-          selectedCategoryForItems = candidateContent.categories[0]?.id || null;
-          initializeEditorWorkspace();
-          showFeedback(
-            `Importação aplicada ao rascunho (${result.validRows.length} itens processados). As alterações são salvas automaticamente.`,
-            'success'
-          );
-
-          csvFileInput.value = '';
-          if (csvPreviewContainer) csvPreviewContainer.hidden = true;
-        };
-      }
-    };
-    reader.readAsText(file, 'UTF-8');
   });
 }
 
@@ -1555,19 +1489,112 @@ function sectionButton(text, label, onClick) {
   return button;
 }
 
+function duplicateCategory(index) {
+  const content = currentDraft.content;
+  const copy = structuredClone(content.categories[index]);
+  copy.items ??= [];
+  copy.id = 'cat-' + crypto.randomUUID();
+  copy.name = copy.name.trim().slice(0, 152) + ' (cópia)';
+  let { activeCount, totalCount } = countDraftItems(content);
+  let hidden = 0;
+  for (const item of copy.items) {
+    item.id = 'item-' + crypto.randomUUID();
+    if ('quotaFilled' in item) item.quotaFilled = 0;
+    delete item.auctionEndsAt;
+    if (item.active !== false) {
+      if (activeCount < activeLimit()) activeCount++;
+      else { item.active = false; hidden++; }
+    }
+  }
+  const bytes = measureDraftBytes({ ...content, categories: [...content.categories, copy] });
+  const issue = draftLimitIssue(bytes, activeCount, totalCount + copy.items.length);
+  if (issue) return showFeedback('Não foi possível copiar. ' + issue, 'error');
+  content.categories.splice(index + 1, 0, copy);
+  selectedCategoryForItems = copy.id;
+  renderItems();
+  updateDraftAndPreview();
+  document.getElementById('cat-input-' + copy.id)?.focus();
+  if (hidden) showFeedback(`Cópia criada com ${hidden} item(ns) oculto(s) pelo limite do plano.`, 'info');
+}
+
+function categoryPhoto(category) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'category-image';
+  const file = document.createElement('input');
+  file.hidden = true;
+  file.type = 'file';
+  file.accept = 'image/*';
+  const photo = sectionButton('+ Foto', category.imageUrl ? 'Trocar foto da categoria' : 'Adicionar foto da categoria', () => file.click());
+  wrapper.append(photo, file);
+  if (category.imageUrl) {
+    const img = document.createElement('img');
+    img.src = category.imageUrl;
+    img.alt = '';
+    photo.replaceChildren(img);
+    wrapper.append(sectionButton('×', 'Remover foto da categoria', () => {
+      delete category.imageUrl;
+      renderItems();
+      updateDraftAndPreview();
+    }));
+  }
+  file.addEventListener('change', async () => {
+    if (!file.files[0]) return;
+    photo.disabled = true;
+    const draft = currentDraft;
+    try {
+      const blob = await resizeAndConvertToWebP(file.files[0]);
+      if (draft !== currentDraft) return;
+      const url = await uploadImageToSupabaseStorage(blob, category.id);
+      if (draft !== currentDraft || !draft.content.categories.includes(category)) return;
+      category.imageUrl = url;
+      renderItems();
+      updateDraftAndPreview();
+    } catch (error) {
+      showFeedback(error.message || 'Erro ao enviar foto.', 'error');
+    } finally {
+      photo.disabled = false;
+      file.value = '';
+    }
+  });
+  return wrapper;
+}
+
+function moveByDrag(category, item, target, after) {
+  const categories = currentDraft.content.categories;
+  const destination = categories[Number(target.closest('.category-block').dataset.index)];
+  if (!destination?.name?.trim()) return;
+  if (item) {
+    const sibling = destination.items[Number(target.dataset.itemIndex)];
+    category.items.splice(category.items.indexOf(item), 1);
+    const index = sibling ? destination.items.indexOf(sibling) + Number(after) : destination.items.length;
+    destination.items.splice(index, 0, item);
+  } else {
+    categories.splice(categories.indexOf(category), 1);
+    categories.splice(categories.indexOf(destination) + Number(after), 0, category);
+  }
+  selectedCategoryForItems = item ? destination.id : category.id;
+  renderItems();
+  updateDraftAndPreview();
+  const row = item ? document.getElementById('item-card-' + item.id)
+    : document.getElementById('cat-input-' + category.id).closest('.category-block');
+  row.querySelector('.sort-grip')?.focus();
+}
+
 function createCategorySection(category, catIndex, total) {
   const section = document.createElement('div');
   section.className = 'category-block items-section-header';
   section.dataset.index = String(catIndex);
-  const displayName = category.name || `Categoria ${catIndex + 1}`;
+  const displayName = category.name || "sem nome";
+  section.dataset.label = displayName;
+  section.append(sortHandle(itemsContainer, section, "categoria " + displayName, (target, after) => moveByDrag(category, null, target, after)));
 
   const labelGroup = document.createElement('div');
   labelGroup.className = 'form-group';
 
   const label = document.createElement('label');
   label.setAttribute('for', `cat-input-${category.id}`);
-  label.className = 'items-section-label';
-  label.textContent = `Categoria ${catIndex + 1}`;
+  label.textContent = 'Nome da categoria';
+  label.className = 'sr-only';
 
   const titleInput = document.createElement('input');
   titleInput.type = 'text';
@@ -1588,21 +1615,22 @@ function createCategorySection(category, catIndex, total) {
   const itemLen = Array.isArray(category.items) ? category.items.length : 0;
   count.textContent = itemLen === 1 ? '1 item' : `${itemLen} itens`;
 
-  labelGroup.append(label, titleInput, count);
+  labelGroup.append(label, titleInput);
 
   const controls = document.createElement('div');
   controls.className = 'category-controls';
 
-  controls.appendChild(sectionButton('+ Item', `Adicionar item em ${displayName}`, () => {
+  const addButton = sectionButton('+ Item', `Adicionar item em ${displayName}`, () => {
     selectedCategoryForItems = category.id;
-    addItem('price', 'fixed');
-  }));
+    startNewItem(category);
+  });
+  controls.appendChild(addButton);
   if (currentIsOnline && ['owner', 'admin', 'editor'].includes(currentSite.role)) {
     controls.appendChild(quickToggleButton(category, 'category'));
   }
-  const moveUpBtn = sectionButton('Subir', `Mover categoria ${displayName} para cima`, () => moveCategory(catIndex, -1));
+  const moveUpBtn = sectionButton('↑', `Mover categoria ${displayName} para cima`, () => moveCategory(catIndex, -1));
   moveUpBtn.disabled = catIndex === 0;
-  const moveDownBtn = sectionButton('Descer', `Mover categoria ${displayName} para baixo`, () => moveCategory(catIndex, 1));
+  const moveDownBtn = sectionButton('↓', `Mover categoria ${displayName} para baixo`, () => moveCategory(catIndex, 1));
   moveDownBtn.disabled = catIndex === total - 1;
   const deleteCatBtn = sectionButton('Excluir', `Excluir categoria ${displayName}`, () => {
     if (category.items && category.items.length > 0) {
@@ -1612,9 +1640,27 @@ function createCategorySection(category, catIndex, total) {
     }
     deleteCategory(catIndex);
   });
-  controls.append(moveUpBtn, moveDownBtn, deleteCatBtn);
-
-  section.append(labelGroup, controls);
+  const copyButton = sectionButton('Copiar', '', () => duplicateCategory(catIndex));
+  controls.append(moveUpBtn, moveDownBtn, copyButton, deleteCatBtn);
+  const photo = currentIsOnline && ['owner', 'admin', 'editor'].includes(currentSite.role) ? categoryPhoto(category) : null;
+  if (photo) section.append(photo);
+  section.append(labelGroup, controls, count);
+  function reveal() {
+    const named = !!titleInput.value.trim();
+    section.dataset.label = titleInput.value || 'Sem nome';
+    controls.classList.toggle('awaiting-name', !named);
+    if (photo) photo.hidden = !named;
+    count.textContent = named ? (itemLen === 1 ? '1 item' : itemLen + ' itens') : 'Digite o nome da categoria para adicionar itens.';
+    const name = titleInput.value.trim() || 'sem nome';
+    addButton.setAttribute('aria-label', 'Adicionar item em ' + name);
+    moveUpBtn.setAttribute('aria-label', 'Mover categoria ' + name + ' para cima');
+    moveDownBtn.setAttribute('aria-label', 'Mover categoria ' + name + ' para baixo');
+    copyButton.setAttribute('aria-label', 'Copiar categoria ' + name);
+    deleteCatBtn.setAttribute('aria-label', 'Excluir categoria ' + name);
+    section.querySelector('.sort-grip').setAttribute('aria-label', 'Arrastar categoria ' + name);
+  }
+  titleInput.addEventListener('input', reveal);
+  reveal();
   return section;
 }
 
@@ -1671,32 +1717,97 @@ function renderItems() {
 
   const context = { comp, isQuote, isBooking, getPriceModeLabel };
   categories.forEach((category, catIndex) => {
-    itemsContainer.appendChild(createCategorySection(category, catIndex, categories.length));
+    const section = createCategorySection(category, catIndex, categories.length);
+    itemsContainer.appendChild(section);
     if (!category.items || category.items.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'empty-msg items-section-empty';
       empty.textContent = 'Nenhum item nesta categoria.';
-      itemsContainer.appendChild(empty);
+      section.appendChild(empty);
       return;
     }
-    category.items.forEach((item, itemIdx) => renderItemCard(category, item, itemIdx, context));
+    category.items.forEach((item, itemIdx) => renderItemCard(category, item, itemIdx, { ...context, section }));
   });
 }
 
-function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, getPriceModeLabel }) {
+const unnamedNewItems = new WeakSet();
+
+function itemModeSelect(id, value, choose) {
+  const select = document.createElement('select');
+  select.id = id;
+  select.className = 'select-styled item-mode-select';
+  select.setAttribute('aria-label', 'Tipo do item');
+  if (!value) {
+    const placeholder = new Option('Escolha o tipo de item', '');
+    placeholder.disabled = true;
+    select.appendChild(placeholder);
+  }
+  for (const [mode, label] of [
+    ['fixed', 'Item à venda (preço fixo)'],
+    ['offer', 'Item de lance'],
+    ['donation', 'Doação'],
+    ['trade', 'Troca'],
+    ['quota', 'Cotas de apoio (sem sorteio)']
+  ]) select.appendChild(new Option(label, mode));
+  select.value = value;
+  select.addEventListener('change', () => choose(select.value));
+  return select;
+}
+
+// Choosing a type is transient. Cancelling here never changes the draft.
+function startNewItem(category, type = 'price') {
+  if (!category.name?.trim()) {
+    document.getElementById('cat-input-' + category.id)?.focus();
+    return;
+  }
+  selectedCategoryForItems = category.id;
+  if (currentDraft.content.catalogType === 'booking') {
+    addItem(type);
+    return;
+  }
+  activeEditingItemId = null;
+  renderItems();
+  const section = document.getElementById(`cat-input-${category.id}`).closest('.category-block');
+  const card = document.createElement('div');
+  card.className = 'google-forms-card is-editing item-type-picker';
+  const header = document.createElement('div');
+  header.className = 'item-header-row';
+  const title = document.createElement('h3');
+  title.className = 'item-bold-title';
+  title.textContent = 'Novo item';
+  const select = itemModeSelect('new-item-mode', '', (mode) => {
+    selectedCategoryForItems = category.id;
+    addItem(type, mode);
+  });
+  const cancel = sectionButton('Cancelar', 'Cancelar novo item', () => {
+    card.remove();
+    section.querySelector('[aria-label^="Adicionar item em"]')?.focus();
+  });
+  header.append(title, select, cancel);
+  card.appendChild(header);
+  section.appendChild(card);
+  select.focus();
+}
+
+function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBooking, getPriceModeLabel }) {
     const card = document.createElement('div');
     // Accent bar visual highlight like Google Forms
     const isEditing = activeEditingItemId === item.id;
     card.className = `item-block google-forms-card ${isEditing ? 'is-editing' : 'is-preview'}`;
-    card.id = `item-card-${item.id}`;
+    card.id = 'item-card-' + item.id;
+    card.dataset.itemIndex = String(itemIdx);
+    card.dataset.label = item.name || 'Novo item';
+    const grip = sortHandle(itemsContainer, card, 'item ' + card.dataset.label, (target, after) => moveByDrag(category, item, target, after));
 
-    // Click to focus/edit card
-    card.addEventListener('click', (e) => {
-      if (activeEditingItemId !== item.id && !e.target.closest('button') && !e.target.closest('input') && !e.target.closest('textarea')) {
-        activeEditingItemId = item.id;
-        selectedCategoryForItems = category.id;
-        renderItems();
-      }
+    const toggleItem = () => {
+      activeEditingItemId = isEditing ? null : item.id;
+      selectedCategoryForItems = category.id;
+      renderItems();
+      document.getElementById(card.id)?.querySelector('.item-toggle')?.focus({ preventScroll: true });
+    };
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('button, input, textarea, select, a, label')) return;
+      if (!isEditing || event.target.closest('.item-header-row')) toggleItem();
     });
 
     if (!isEditing) {
@@ -1715,7 +1826,7 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
       } else {
         thumb.innerHTML = `<svg width="20" height="20" class="svg-icon-gray"><use href="#icon-image"/></svg>`;
       }
-      previewHeader.appendChild(thumb);
+      previewHeader.append(grip, thumb);
 
       const previewInfo = document.createElement('div');
       previewInfo.className = 'item-preview-info';
@@ -1770,15 +1881,14 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
       editBtn.type = 'button';
       editBtn.className = 'button button-small button-secondary button-pill';
       editBtn.textContent = 'Editar';
-      editBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        activeEditingItemId = item.id;
-        renderItems();
-      });
+      editBtn.classList.add('item-toggle');
+      editBtn.setAttribute('aria-expanded', 'false');
+      editBtn.setAttribute('aria-label', `Editar ${item.name || 'novo item'}`);
+      editBtn.addEventListener('click', toggleItem);
       previewHeader.appendChild(editBtn);
 
       card.appendChild(previewHeader);
-      itemsContainer.appendChild(card);
+      section.appendChild(card);
       return;
     }
 
@@ -1798,7 +1908,7 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
       // Local symbol or inline SVG icon
       thumb.innerHTML = `<svg width="24" height="24" class="svg-icon-gray"><use href="#icon-image"/></svg>`;
     }
-    headerRow.appendChild(thumb);
+    headerRow.append(grip, thumb);
 
     // Title / bold name + mode badge
     const itemPriceMode = isBooking ? 'fixed' : (item.priceMode || 'fixed');
@@ -1806,14 +1916,31 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
     titleGroup.className = 'item-title-group item-title-badge-row';
     const boldName = document.createElement('h3');
     boldName.className = 'item-bold-title';
-    boldName.textContent = item.name || 'Novo Item';
+    boldName.textContent = item.name || 'Novo item';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'item-toggle';
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.addEventListener('click', toggleItem);
+    toggle.textContent = boldName.textContent;
+    boldName.replaceChildren(toggle);
     titleGroup.appendChild(boldName);
 
     if (!isBooking) {
-      const modePill = document.createElement('span');
-      modePill.className = `item-mode-badge item-mode-${itemPriceMode}`;
-      modePill.textContent = getPriceModeLabel(itemPriceMode);
-      titleGroup.appendChild(modePill);
+      const modeSelect = itemModeSelect(`item-mode-${item.id}`, itemPriceMode, (nextMode) => {
+        if (nextMode === 'fixed') delete item.priceMode;
+        else item.priceMode = nextMode;
+        if (nextMode === 'donation' || nextMode === 'trade') item.priceCents = 0;
+        if (nextMode === 'quota') applyQuotaDefaults(item);
+        if (nextMode !== 'offer') {
+          delete item.auctionEndsAt;
+          delete item.bidIncrementCents;
+        }
+        renderItems();
+        updateDraftAndPreview();
+        document.getElementById(modeSelect.id)?.focus();
+      });
+      titleGroup.appendChild(modeSelect);
     }
     headerRow.appendChild(titleGroup);
 
@@ -1878,13 +2005,21 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
     nameInput.className = 'item-input input-styled-height';
     nameInput.value = item.name || '';
     nameInput.placeholder = 'Ex: Margherita Verace';
+    const prompt = document.createElement('small');
+    prompt.textContent = 'Digite o nome para abrir os detalhes.';
+    card.classList.toggle('is-naming', unnamedNewItems.has(item));
     nameInput.addEventListener('input', () => {
       item.name = nameInput.value;
-      boldName.textContent = nameInput.value || 'Novo Item';
+      if (item.name.trim() && unnamedNewItems.delete(item)) {
+        card.classList.remove('is-naming');
+        prompt.remove();
+      }
+      toggle.textContent = nameInput.value || 'Novo item';
       updateDraftAndPreview();
     });
     gName.appendChild(lName);
     gName.appendChild(nameInput);
+    if (unnamedNewItems.has(item)) gName.appendChild(prompt);
     fields.appendChild(gName);
 
     const termWarning = document.createElement('p');
@@ -1894,57 +2029,9 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
 
     renderItemVisibilityField(item, fields);
 
-    // Selector: Tipo do item (Products & Quote)
-    if (!isBooking) {
-      const gMode = document.createElement('div');
-      gMode.className = 'form-group item-fields-full';
-      const lMode = document.createElement('label');
-      lMode.setAttribute('for', `item-mode-${item.id}`);
-      lMode.textContent = 'Tipo do item';
-      const modeSelect = document.createElement('select');
-      modeSelect.id = `item-mode-${item.id}`;
-      modeSelect.className = 'select-styled item-mode-select';
-      for (const [val, label] of [
-        ['fixed', 'Item à venda (preço fixo)'],
-        ['offer', 'Item de lance'],
-        ['donation', 'Doação'],
-        ['trade', 'Troca'],
-        ['quota', 'Cotas de apoio (sem sorteio)']
-      ]) {
-        const opt = document.createElement('option');
-        opt.value = val;
-        opt.textContent = label;
-        modeSelect.appendChild(opt);
-      }
-      modeSelect.value = itemPriceMode;
-      modeSelect.addEventListener('change', () => {
-        const nextMode = modeSelect.value;
-        if (nextMode === 'fixed') {
-          delete item.priceMode;
-        } else {
-          item.priceMode = nextMode;
-        }
-        if (nextMode === 'donation' || nextMode === 'trade') {
-          item.priceCents = 0;
-        }
-        if (nextMode === 'quota') {
-          applyQuotaDefaults(item);
-        }
-        if (nextMode !== 'offer') {
-          delete item.auctionEndsAt;
-          delete item.bidIncrementCents;
-        }
-        renderItems();
-        updateDraftAndPreview();
-      });
-      gMode.appendChild(lMode);
-      gMode.appendChild(modeSelect);
-      fields.appendChild(gMode);
-    }
-
     // Column 2: Preço / Lance mínimo / Condições / Aceito em troca
     const showPriceField =
-      (itemPriceMode === 'fixed' && comp.price !== false && item._showPrice !== false) ||
+      (itemPriceMode === 'fixed' && comp.price !== false) ||
       itemPriceMode === 'offer';
     if (showPriceField) {
       const gPrice = document.createElement('div');
@@ -2077,26 +2164,6 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
       renderQuotaFields(item, fields);
     }
 
-    // New Google Forms field: Section name (grupo de agrupamento opcional)
-    const gSec = document.createElement('div');
-    gSec.className = 'form-group item-fields-full';
-    const lSec = document.createElement('label');
-    lSec.setAttribute('for', `item-section-${item.id}`);
-    lSec.textContent = 'Seção (opcional)';
-    const secInput = document.createElement('input');
-    secInput.type = 'text';
-    secInput.id = `item-section-${item.id}`;
-    secInput.className = 'item-input input-styled-height';
-    secInput.value = item.section || '';
-    secInput.placeholder = 'Ex: Pizzas, Pães, Doces, Bebidas';
-    secInput.addEventListener('input', () => {
-      item.section = secInput.value;
-      updateDraftAndPreview();
-    });
-    gSec.appendChild(lSec);
-    gSec.appendChild(secInput);
-    fields.appendChild(gSec);
-
     // Full Width: Descrição (textarea style)
     if (comp.description !== false) {
       const gDesc = document.createElement('div');
@@ -2165,7 +2232,7 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
     }
 
     // PHOTO UPLOAD AREA (if enabled)
-    const showPhotoField = comp.photo && item._showPhoto !== false;
+    const showPhotoField = comp.photo;
     if (showPhotoField) {
       const gPhoto = document.createElement('div');
       gPhoto.className = 'form-group item-fields-full';
@@ -2284,34 +2351,6 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
     const footer = document.createElement('div');
     footer.className = 'item-card-footer';
 
-    // Quick toggle switches or options
-    const quickAddLinks = document.createElement('div');
-    quickAddLinks.className = 'quick-add-links';
-    
-    if (item._showPrice === false && itemPriceMode !== 'quota') {
-      const addPriceLink = document.createElement('button');
-      addPriceLink.type = 'button';
-      addPriceLink.className = 'text-link-btn';
-      addPriceLink.textContent = '+ Adicionar Preço';
-      addPriceLink.addEventListener('click', () => {
-        item._showPrice = true;
-        renderItems();
-      });
-      quickAddLinks.appendChild(addPriceLink);
-    }
-    if (item._showPhoto === false && comp.photo) {
-      const addPhotoLink = document.createElement('button');
-      addPhotoLink.type = 'button';
-      addPhotoLink.className = 'text-link-btn';
-      addPhotoLink.textContent = '+ Adicionar Foto';
-      addPhotoLink.addEventListener('click', () => {
-        item._showPhoto = true;
-        renderItems();
-      });
-      quickAddLinks.appendChild(addPhotoLink);
-    }
-    footer.appendChild(quickAddLinks);
-
     const footerRight = document.createElement('div');
     footerRight.className = 'footer-right-actions';
 
@@ -2351,11 +2390,7 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
     collapseBtn.type = 'button';
     collapseBtn.className = 'button button-small button-secondary button-pill';
     collapseBtn.textContent = 'Concluir';
-    collapseBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      activeEditingItemId = null;
-      renderItems();
-    });
+    collapseBtn.addEventListener('click', toggleItem);
 
     footerRight.appendChild(footerDupBtn);
     footerRight.appendChild(trashBtn);
@@ -2364,7 +2399,7 @@ function renderItemCard(category, item, itemIdx, { comp, isQuote, isBooking, get
     footer.appendChild(footerRight);
 
     card.appendChild(footer);
-    itemsContainer.appendChild(card);
+    section.appendChild(card);
 }
 
 /** Abre o cartão do item com erro no link de pagamento e leva o foco ao campo. */
@@ -2611,7 +2646,7 @@ function addCategory(defaultName = '') {
   const focusName = !defaultName;
   currentDraft.content.categories.push({
     id,
-    name: defaultName || `Categoria ${currentDraft.content.categories.length + 1}`,
+    name: defaultName,
     items: []
   });
   selectedCategoryForItems = id;
@@ -2649,7 +2684,6 @@ function applyQuotaDefaults(item) {
   if (!Number.isSafeInteger(item.quotaTotal)) item.quotaTotal = 10;
   if (!Number.isSafeInteger(item.quotaFilled)) item.quotaFilled = 0;
   if (!Number.isSafeInteger(item.priceCents)) item.priceCents = 0;
-  item._showPrice = true;
 }
 
 function parseQuotaInteger(raw, min, max) {
@@ -2757,6 +2791,10 @@ function addItem(type = 'price', priceMode = 'fixed') {
     (c) => c.id === selectedCategoryForItems
   );
   if (!category) return;
+  if (!category.name?.trim()) {
+    document.getElementById('cat-input-' + category.id)?.focus();
+    return;
+  }
 
   if (!category.items) category.items = [];
 
@@ -2774,28 +2812,16 @@ function addItem(type = 'price', priceMode = 'fixed') {
   if (type === 'price' || type === 'photo') {
     item.priceCents = 0;
   }
-  if (type === 'photo') {
-    item._showPhoto = true;
-  }
-  if (type === 'text' || priceMode === 'donation' || priceMode === 'trade') {
-    item._showPrice = false;
-    item._showPhoto = type === 'photo';
-  } else if (type === 'price') {
-    item._showPrice = true;
-    item._showPhoto = false;
-  } else if (type === 'photo') {
-    item._showPrice = true;
-    item._showPhoto = true;
-  }
-
   if (priceMode === 'quota') applyQuotaDefaults(item);
 
   if (currentDraft.content.components?.minQuantity && priceMode === 'fixed') item.minQuantity = 1;
   if (currentDraft.content.components?.durationMinutes) item.durationMinutes = 30;
 
+  unnamedNewItems.add(item);
   category.items.push(item);
-  activeEditingItemId = item.id; // Highlight new item in editing mode
+  activeEditingItemId = item.id;
   renderItems();
+  document.getElementById(`item-name-${item.id}`)?.focus();
   updateDraftAndPreview();
 }
 
@@ -2840,7 +2866,7 @@ function setSaveIndicator(state, detail = '') {
   const indicator = globalThis.document?.getElementById('autosave-indicator');
   if (!indicator) return;
   const texts = {
-    loading: 'Carregando...',
+    pending: detail, loading: 'Carregando...',
     saving: 'Salvando...',
     saved: currentIsOnline ? 'Salvo' : 'Salvo neste navegador',
     conflict: 'Não salvo: conflito de revisão',
@@ -2871,7 +2897,7 @@ function measureDraftBytes(content) {
 }
 
 function draftLimitIssue(sizeInBytes, activeCount, totalCount) {
-  if (activeCount > MAX_ACTIVE_ITEMS) return `limite de ${MAX_ACTIVE_ITEMS} itens ativos`;
+  if (activeCount > activeLimit()) return `limite de ${activeLimit()} itens ativos`;
   if (totalCount > MAX_TOTAL_ITEMS) return `limite de ${MAX_TOTAL_ITEMS} itens`;
   if (sizeInBytes > MAX_DRAFT_BYTES) return 'rascunho acima de 256 KiB';
   return '';
@@ -2904,15 +2930,18 @@ function updateLimitMeters(sizeInBytes, activeCount, totalCount) {
   if (draftSizeCount) draftSizeCount.textContent = `${(sizeInBytes / 1024).toFixed(1)} / 256 KiB`;
   if (draftSizeProgress) draftSizeProgress.value = sizeInBytes;
   if (draftSizeWarning) draftSizeWarning.hidden = sizeInBytes <= MAX_DRAFT_BYTES;
-  if (activeItemsCount) activeItemsCount.textContent = `${activeCount} / ${MAX_ACTIVE_ITEMS}`;
-  if (activeItemsProgress) activeItemsProgress.value = activeCount;
-  if (activeItemsWarning) activeItemsWarning.hidden = activeCount <= MAX_ACTIVE_ITEMS;
+  if (activeItemsCount) activeItemsCount.textContent = `${activeCount} / ${activeLimit()}`;
+  if (activeItemsProgress) { activeItemsProgress.max = activeLimit(); activeItemsProgress.value = activeCount; }
+  if (activeItemsWarning) {
+    activeItemsWarning.hidden = activeCount <= activeLimit();
+    activeItemsWarning.textContent = 'Limite de ' + activeLimit() + ' itens ativos excedido.';
+  }
   if (totalItemsCount) totalItemsCount.textContent = `${totalCount} / ${MAX_TOTAL_ITEMS}`;
   if (totalItemsProgress) totalItemsProgress.value = totalCount;
   if (totalItemsWarning) totalItemsWarning.hidden = totalCount <= MAX_TOTAL_ITEMS;
   if (editorLimits) {
     editorLimits.hidden = !(
-      activeCount > MAX_ACTIVE_ITEMS * LIMIT_WARNING_RATIO ||
+      activeCount > activeLimit() * LIMIT_WARNING_RATIO ||
       totalCount > MAX_TOTAL_ITEMS * LIMIT_WARNING_RATIO ||
       sizeInBytes > MAX_DRAFT_BYTES * LIMIT_WARNING_RATIO
     );
@@ -2973,7 +3002,7 @@ function updateDraftAndPreview({ skipAutosave = false } = {}) {
 
   const incomplete = skipAutosave ? '' : findIncompleteDraftField(currentDraft.content);
   if (incomplete) {
-    setSaveIndicator('invalid', incomplete);
+    setSaveIndicator(incomplete.startsWith('dê um nome à categoria') ? 'pending' : 'invalid', incomplete);
     if (autosaveTimeout) clearTimeout(autosaveTimeout);
     autosaveTimeout = null;
     return;
@@ -3097,7 +3126,7 @@ async function runAutosave() {
   setSaveIndicator(
     'error',
     result.error?.code === 'ACTIVE_ITEMS_LIMIT_EXCEEDED'
-      ? `limite de ${MAX_ACTIVE_ITEMS} itens ativos`
+      ? `limite de ${activeLimit()} itens ativos`
       : result.error?.message || ''
   );
   return false;

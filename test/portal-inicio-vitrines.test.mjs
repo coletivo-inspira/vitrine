@@ -59,6 +59,14 @@ test('Rotas: #/, #/v/:id/itens|pedidos|config, #/perfil e #/customizacoes', () =
   assert.equal(vitrineHash('abc', 'desconhecida'), '#/v/abc/itens');
 });
 
+test('Configurações preserva a vitrine e o tópico ao recarregar um link', () => {
+  const hash = vitrineHash('a b', 'config', 'midia');
+  assert.equal(hash, '#/v/a%20b/config/midia');
+  assert.deepEqual(parseRoute(hash), { section: 'editor', siteId: 'a b', tab: 'config', topic: 'midia' });
+  assert.equal(parseRoute('#/v/abc/itens/midia').unknown, true);
+  assert.equal(vitrineHash('abc', 'pedidos', 'midia'), '#/v/abc/pedidos');
+});
+
 test('Rotas antigas são redirecionadas para o modelo novo', () => {
   const sites = [
     { id: 'ed', role: 'editor' },

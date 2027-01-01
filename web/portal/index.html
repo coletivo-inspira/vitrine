@@ -12,6 +12,10 @@
   <link rel="preload" href="../assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
   <script src="../theme.js"></script>
   <link rel="stylesheet" href="./portal.css">
+  <link rel="stylesheet" href="./catalog-sort.css">
+  <link rel="stylesheet" href="./import-guide.css">
+  <link rel="stylesheet" href="./settings-tabs.css">
+  <link rel="stylesheet" href="./item-creation.css">
   <link rel="stylesheet" href="./site-lifecycle.css">
   <link rel="stylesheet" href="./billing.css">
   <link rel="stylesheet" href="./platform-admin.css">
@@ -868,10 +872,6 @@
                     <svg class="icon-dots" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
                   </button>
                   <div id="vitrine-more-menu" class="menu-popup menu-popup-end" role="menu" aria-label="Mais ações" hidden>
-                    <button id="csv-upload-menu-item" class="menu-item" role="menuitem" type="button">Importar planilha</button>
-                    <button id="csv-export-btn" class="menu-item" role="menuitem" type="button">Exportar planilha</button>
-                    <a class="menu-item" role="menuitem" href="./modelo-produtos.csv" download="modelo-produtos.csv">Baixar modelo (produtos)</a>
-                    <a class="menu-item" role="menuitem" href="./modelo-servicos.csv" download="modelo-servicos.csv">Baixar modelo (serviços)</a>
                     <a id="editor-open-public-link" class="menu-item" role="menuitem" href="/loja1" target="_blank" rel="noopener noreferrer">Abrir vitrine publicada</a>
                     <button id="secure-preview-button" class="menu-item" role="menuitem" type="button" hidden>Abrir prévia salva (link privado)</button>
                   </div>
@@ -936,35 +936,88 @@
           <!-- ABA: Itens -->
           <div id="panel-itens" class="vitrine-panel panel-itens" role="tabpanel" aria-labelledby="tab-itens" tabindex="-1">
             <div class="items-column">
-              <!-- CSV Import Preview Panel -->
-              <div id="csv-preview-container" class="csv-preview-container" hidden>
-                <div class="csv-preview-top">
-                  <div>
-                    <h3>Prévia da Importação CSV</h3>
-                    <p id="csv-file-name" class="csv-file-name">Arquivo selecionado</p>
-                  </div>
-                  <span class="csv-summary-pill" id="csv-summary-text">0 linhas válidas</span>
-                </div>
-
-                <div id="csv-errors-list" class="csv-errors-list" hidden></div>
-
-                <div class="form-group csv-radio-group">
-                  <span class="sf-field-label">Como aplicar ao rascunho</span>
-                  <div class="radio-group-container">
-                    <label class="radio-label-styled">
-                      <input type="radio" name="csv-import-mode" value="merge" checked> Adicionar à vitrine (atualiza categoria + nome existentes)
-                    </label>
-                    <label class="radio-label-styled">
-                      <input type="radio" name="csv-import-mode" value="replace"> Substituir vitrine
-                    </label>
-                  </div>
-                </div>
-
-                <div class="csv-preview-actions">
-                  <button type="button" id="csv-cancel-btn" class="button button-small button-secondary button-pill">Cancelar</button>
-                  <button type="button" id="csv-apply-btn" class="button button-small button-pill">Aplicar ao rascunho</button>
-                </div>
+              <div class="catalog-actions">
+                <button type="button" id="csv-upload-btn" class="button button-small button-secondary button-pill" aria-haspopup="dialog" aria-controls="import-guide">Importar itens</button>
+                <button type="button" id="csv-export-btn" class="button button-small button-secondary button-pill">Exportar CSV</button>
               </div>
+              <dialog class="portal-dialog" id="import-guide" aria-labelledby="import-title">
+                <div class="portal-dialog-body">
+                  <h3 class="portal-dialog-title" id="import-title">Importar itens</h3>
+                  <label for="import-source">De onde vêm os itens?</label>
+                  <select class="item-input" id="import-source" autofocus>
+                    <option value="csv">Planilha CSV</option>
+                    <option value="ifood">Importar do iFood</option>
+                    <option value="ifood-html">Página salva do iFood (HTML)</option>
+                    <option value="ifood-file">Arquivo do iFood (CSV ou JSON)</option>
+                  </select>
+                  <div id="import-models">
+                    <h4>1. Prepare a planilha</h4>
+                    <p>Use o modelo desta vitrine. Mantenha os títulos, troque os exemplos pelos seus itens e salve em CSV UTF-8. Use vírgula nos preços.</p>
+                    <a id="csv-download-primary-link" href="./modelo-produtos.csv" download>Baixar modelo</a>
+                    <details>
+                      <summary>Todos os modelos</summary>
+                      <a href="./modelo-produtos.csv" download>Produtos e orçamentos</a>
+                      <a href="./modelo-servicos.csv" download>Serviços com duração</a>
+                    </details>
+                  </div>
+                  <div id="ifood-guide" hidden>
+                    <h4>Confirme a loja</h4>
+                    <label for="ifood-store-url">Link da loja no iFood</label>
+                    <input class="item-input" id="ifood-store-url" type="url" placeholder="https://www.ifood.com.br/delivery/…" aria-describedby="ifood-check">
+                    <p id="ifood-check" role="status"></p>
+                    <button type="button" id="ifood-save" class="button button-small button-secondary button-pill" disabled>Confirmar e salvar loja</button>
+                    <a id="ifood-profile" target="_blank" rel="noopener noreferrer" hidden>Abrir perfil público no iFood ↗</a>
+                    <button type="button" id="ifood-fetch" class="button button-small button-pill" hidden>Buscar itens</button>
+                    <p id="ifood-result" role="status"></p>
+                    <button type="button" class="button button-small button-secondary button-pill" id="ifood-use-page">Ver como importar a página salva</button>
+                    <a id="ifood-login" href="https://portal.ifood.com.br/" target="_blank" rel="noopener noreferrer">Entrar no Portal do Parceiro ↗</a>
+                    <button type="button" id="ifood-connect" class="button button-small button-secondary button-pill" hidden>Conectar conta do iFood</button>
+                    <div id="ifood-auth" hidden>
+                      <p id="ifood-instructions"></p>
+                      <a id="ifood-authorize" target="_blank" rel="noopener noreferrer">Autorizar no iFood ↗</a>
+                      <label for="ifood-code">Código de autorização retornado pelo iFood</label>
+                      <input type="password" autocomplete="off" id="ifood-code" class="item-input" maxlength="2048">
+                      <button type="button" id="ifood-complete" class="button button-small button-pill">Concluir e buscar itens</button>
+                    </div>
+                  </div>
+                  <div id="import-file-step">
+                    <div id="ifood-page-help" hidden>
+                      <label for="ifood-device">Onde você vai salvar a página?</label>
+                      <select class="item-input" id="ifood-device">
+                        <option value="desktop">Computador</option>
+                        <option value="android">Android</option>
+                        <option value="ios">iPhone ou iPad</option>
+                      </select>
+                      <ol id="ifood-steps" aria-live="polite"></ol>
+                      <p>O arquivo fica no navegador. Confira se todas as categorias aparecem na prévia.</p>
+                    </div>
+                    <label id="import-file-label" for="csv-file-input">2. Selecione o arquivo</label>
+                    <input type="file" id="csv-file-input" accept=".csv,text/csv">
+                    <div id="ifood-paste" hidden>
+                      <label for="ifood-html">Ou cole o HTML da página</label>
+                      <textarea id="ifood-html" class="item-input" rows="3" autocomplete="off" spellcheck="false" placeholder="&lt;html…"></textarea>
+                      <button type="button" class="button button-small button-pill" id="ifood-read-html">Ler itens da página</button>
+                    </div>
+                  </div>
+                  <p id="file-notice" role="status"></p>
+                  <div id="csv-preview-container" hidden>
+                    <button type="button" class="button button-small button-secondary button-pill" id="import-change-file">Trocar arquivo</button>
+                    <h4 tabindex="-1" id="import-review">Revise antes de aplicar</h4>
+                    <div id="csv-modes">
+                      <label><input type="radio" name="csv-import-mode" value="merge" checked> Adicionar e atualizar por categoria e nome</label>
+                      <label><input type="radio" name="csv-import-mode" value="replace"> Substituir todos os itens e categorias</label>
+                    </div>
+                    <p id="csv-summary-text" role="status"></p>
+                    <div id="csv-errors-list" role="alert"></div>
+                    <ul id="import-items"></ul>
+                    <label id="import-replace-warning" hidden><input type="checkbox" id="import-confirm"> Confirmo a substituição. Itens ausentes no arquivo serão removidos.</label>
+                  </div>
+                  <div class="csv-preview-actions">
+                    <button type="button" class="dialog-close-btn button button-small button-secondary button-pill">Fechar</button>
+                    <button type="button" id="csv-apply-btn" hidden class="button button-small button-pill" disabled>Aplicar ao rascunho</button>
+                  </div>
+                </div>
+              </dialog>
 
               <div id="items-container" class="items-list categories-list-builder">
                 <!-- Seções (categorias) e cartões de item renderizados via JS -->
@@ -1024,11 +1077,6 @@
                 <svg width="20" height="20" class="toolbar-svg-icon" aria-hidden="true"><use href="#icon-image"/></svg>
                 <span class="tooltip">Adicionar item com foto</span>
               </button>
-              <button type="button" class="toolbar-btn" id="csv-upload-btn" title="Importar planilha" aria-label="Importar planilha">
-                <svg width="20" height="20" viewBox="0 0 24 24" class="toolbar-svg-icon" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 21h14"/></svg>
-                <span class="tooltip">Importar planilha</span>
-              </button>
-              <input type="file" id="csv-file-input" accept=".csv,text/csv" class="file-input-hidden" aria-label="Selecionar arquivo CSV da vitrine">
             </div>
           </div>
 
@@ -1125,8 +1173,16 @@
             <p class="insights-privacy-footnote">Contadores diários agregados com retenção de 13 meses. Nenhum IP, cookie ou dado pessoal é armazenado.</p>
           </div>
 
-          <!-- ABA: Configurações (seções recolhíveis) -->
+          <!-- ABA: Configurações -->
           <div id="panel-config" class="vitrine-panel panel-narrow" role="tabpanel" aria-labelledby="tab-config" tabindex="-1" hidden>
+            <div class="settings-tabs" role="tablist" aria-label="Tópicos de configurações" hidden>
+              <button type="button" role="tab" id="topic-atendimento" aria-controls="settings-atendimento" data-topic="atendimento">Atendimento e pedidos</button>
+              <button type="button" role="tab" id="topic-entrega" aria-controls="settings-entrega" data-topic="entrega">Entrega e local</button>
+              <button type="button" role="tab" id="topic-canais" aria-controls="settings-canais" data-topic="canais">Divulgação e canais</button>
+              <button type="button" role="tab" id="topic-midia" aria-controls="settings-midia" data-topic="midia">Vitrine e mídia</button>
+              <button type="button" role="tab" id="topic-acesso" aria-controls="settings-acesso" data-topic="acesso">Domínio e acesso</button>
+            </div>
+            <div role="tabpanel" id="settings-atendimento" aria-labelledby="topic-atendimento" class="settings-panel" tabindex="0">
             <details id="config-atendimento" class="config-section portal-card">
               <summary class="config-summary">
                 <span class="config-title">Atendimento</span>
@@ -1263,49 +1319,19 @@
                   </div>
                 </div>
               </form>
-              <section id="quote-webhook-panel" class="quote-webhook-card config-subsection" aria-labelledby="quote-webhook-title" hidden></section>
+              <details class="settings-webhook">
+                <summary>Avançado: webhook de pedidos</summary>
+                <section id="quote-webhook-panel" class="quote-webhook-card config-subsection" aria-labelledby="quote-webhook-title" hidden></section>
+              </details>
             </details>
-
+            </div>
+            <div role="tabpanel" id="settings-entrega" aria-labelledby="topic-entrega" class="settings-panel" tabindex="0">
             <details id="config-delivery" class="config-section portal-card">
               <summary class="config-summary">
                 <span class="config-title">Delivery</span>
                 <span id="config-delivery-summary" class="config-summary-text">iFood, 99Food, taxa, pagamento e entregadores</span>
               </summary>
               <div id="delivery-panel" class="config-body form-flex-col"></div>
-            </details>
-
-            <details id="config-itens" class="config-section portal-card">
-              <summary class="config-summary">
-                <span class="config-title">Itens</span>
-                <span id="config-itens-summary" class="config-summary-text">Componentes visíveis nos cartões</span>
-              </summary>
-              <fieldset class="config-body form-group">
-                <legend class="label-spaced">Componentes visíveis do item</legend>
-                <span class="form-help help-block-spaced">Ligue ou desligue cada componente exibido nos cartões de item:</span>
-                <div class="checkbox-group-grid">
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-name" checked disabled> Nome do item (obrigatório)
-                  </label>
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-description"> Descrição
-                  </label>
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-photo"> Foto (WebP até 200 KB)
-                  </label>
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-price"> Preço
-                  </label>
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-min-quantity"> Quantidade mínima
-                  </label>
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-quantity-selector"> Seletor de quantidade
-                  </label>
-                  <label class="checkbox-label-styled">
-                    <input type="checkbox" id="comp-duration"> Duração em minutos (serviços)
-                  </label>
-                </div>
-              </fieldset>
             </details>
 
             <details id="config-local" class="config-section portal-card">
@@ -1415,7 +1441,8 @@
                 </fieldset>
               </div>
             </details>
-
+            </div>
+            <div role="tabpanel" id="settings-canais" aria-labelledby="topic-canais" class="settings-panel" tabindex="0">
             <details id="config-divulgacao" class="config-section portal-card">
               <summary class="config-summary">
                 <span class="config-title">Google, WhatsApp e QR Code</span>
@@ -1494,6 +1521,41 @@
                 <section id="auto-reply-panel" class="channels-panel auto-reply-panel" aria-labelledby="auto-reply-title"></section>
               </div>
             </details>
+            </div>
+            <div role="tabpanel" id="settings-midia" aria-labelledby="topic-midia" class="settings-panel" tabindex="0">
+            <details id="config-itens" class="config-section portal-card">
+              <summary class="config-summary">
+                <span class="config-title">Itens</span>
+                <span id="config-itens-summary" class="config-summary-text">Componentes visíveis nos cartões</span>
+              </summary>
+              <fieldset class="config-body form-group">
+                <legend class="label-spaced">Componentes visíveis do item</legend>
+                <span class="form-help help-block-spaced">Ligue ou desligue cada componente exibido nos cartões de item:</span>
+                <div class="checkbox-group-grid">
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-name" checked disabled> Nome do item (obrigatório)
+                  </label>
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-description"> Descrição
+                  </label>
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-photo"> Foto (WebP até 200 KB)
+                  </label>
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-price"> Preço
+                  </label>
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-min-quantity"> Quantidade mínima
+                  </label>
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-quantity-selector"> Seletor de quantidade
+                  </label>
+                  <label class="checkbox-label-styled">
+                    <input type="checkbox" id="comp-duration"> Duração em minutos (serviços)
+                  </label>
+                </div>
+              </fieldset>
+            </details>
 
             <details id="showcase-structure" class="config-section portal-card structure-details-card" hidden>
               <summary class="structure-details-summary">
@@ -1520,19 +1582,14 @@
               <label>Adicionar imagem <input id="asset-library-upload" type="file" accept="image/*"></label>
               <ul id="asset-library-list"></ul>
             </details>
-
+            </div>
+            <div role="tabpanel" id="settings-acesso" aria-labelledby="topic-acesso" class="settings-panel" tabindex="0">
             <details id="custom-domains" class="config-section portal-card" hidden>
               <summary class="config-summary"><span class="config-title" id="custom-domains-summary">Domínios e publicação</span></summary>
               <p>Endereço padrão: <a id="default-showcase-domain" href="/loja1"></a></p>
               <p id="custom-domains-status" role="status"></p>
               <div id="custom-domains-fields"></div>
               <ul id="custom-domains-list"></ul>
-            </details>
-
-            <details id="publication-history" class="config-section portal-card" hidden>
-              <summary class="config-summary"><span class="config-title">Versões publicadas</span></summary>
-              <p id="publication-history-status" role="status"></p>
-              <ul id="publication-history-list"></ul>
             </details>
 
             <details id="config-acesso" class="config-section portal-card">
@@ -1570,6 +1627,13 @@
                 </div>
               </div>
             </details>
+
+            <details id="publication-history" class="config-section portal-card" hidden>
+              <summary class="config-summary"><span class="config-title">Versões publicadas</span></summary>
+              <p id="publication-history-status" role="status"></p>
+              <ul id="publication-history-list"></ul>
+            </details>
+            </div>
           </div>
         </section>
       </main>
