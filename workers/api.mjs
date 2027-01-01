@@ -3761,6 +3761,7 @@ async function handlePublicStorefrontOrMenuRequest(request, pathname, method, st
     if (pub) {
       const html = renderStorefrontHtml(pub.menu, undefined, renderOptions);
       const hasExternalStorageImages = Boolean(
+        pub.menu?.categories?.some(category => category.imageUrl) ||
         (Array.isArray(pub.menu?.items) &&
           pub.menu.items.some((item) => typeof item?.imageUrl === 'string' && item.imageUrl.trim())) ||
           pub.menu?.structure?.pages?.some((page) => page.sections?.some((section) =>
@@ -5868,7 +5869,8 @@ export function createApiHandler(deps = {}) {
           const [draft, releases] = await Promise.all([
             store.getDraft(siteId, user.id, options), store.listReleases(siteId, options)
           ]);
-          const contentUsesAsset = content => extractDraftItems(content).some(item => item?.imageUrl === asset.url);
+          const contentUsesAsset = content => content?.categories?.some(category => category.imageUrl === asset.url) ||
+            extractDraftItems(content).some(item => item?.imageUrl === asset.url);
           if (contentUsesAsset(draft?.content) || releases.some(release => contentUsesAsset(release.menu))) {
             return errorResponse(409, 'ASSET_IN_USE', 'O arquivo está vinculado ao rascunho ou a uma versão publicada.');
           }

@@ -1,0 +1,55 @@
+.catalog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.catalog-actions .button, #import-guide :is(button, select, input[type="url"]) { min-height: 44px; }
+#import-guide {
+  max-width: 560px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+#import-guide :is(h4, p, ul) { margin: 0; }
+#import-guide :is(#import-models, #ifood-guide, #import-file-step, #csv-preview-container):not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+#import-guide :is(input[type="file"], input[type="url"], select) { width: 100%; min-width: 0; }
+#import-guide :is(a, summary, #csv-modes label) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  cursor: pointer;
+}
+#import-guide a { color: inherit; text-decoration: underline; }
+#import-guide summary { display: list-item; line-height: 44px; }
+#import-guide input:is([type="radio"], [type="checkbox"]) { width: 18px; height: 18px; flex-shrink: 0; }
+#import-guide #csv-errors-list { white-space: pre-line; font-weight: 600; }
+#import-guide ul { padding-inline-start: 20px; max-height: 12rem; overflow: auto; }
+#import-guide .csv-preview-actions { flex-wrap: wrap; }
+
+#import-guide [hidden] { display: none !important; }
+#import-guide #file-notice:empty, #import-guide #ifood-result:empty { display: none; }
+#import-guide #ifood-profile { justify-content: center; font-weight: 600; }
+#import-guide #ifood-result, #import-guide #file-notice { font-size: 14px; line-height: 1.5; }
+#import-guide button:disabled { opacity: .6; cursor: not-allowed; }
+
+#ifood-store-url[aria-invalid="true"] { border-color: var(--danger, #ae3020); }
+#ifood-store-url[aria-invalid="true"] + #ifood-check { color: var(--danger, #ae3020); }
+#ifood-auth:not([hidden]) { display: grid; gap: 10px; }
+
+#import-guide :is(#ifood-paste, #ifood-page-help):not([hidden]) { display: grid; gap: 8px; }
+#import-guide #ifood-html { width: 100%; resize: vertical; max-height: 160px; }
+#import-guide #ifood-page-help p { font-size: 14px; line-height: 1.5; }
+
+#ifood-steps { margin: 0; padding-left: 1.4rem; display: grid; gap: 10px; font-size: 14px; line-height: 1.45; }
+#ifood-steps li::marker { font-weight: 700; }
+#ifood-steps a { font-weight: 600; }
+#import-guide #ifood-device { font-size: 16px; }

@@ -139,17 +139,21 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
     };
   }
 
-  const header = rows[0].map((h) => h.trim().toLowerCase());
+  const header = rows[0].map((h) => h.trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_'));
   const expectedCols =
     catalogType === 'booking'
       ? ['categoria', 'nome', 'descricao', 'preco', 'duracao_min', 'ativo']
       : ['categoria', 'nome', 'descricao', 'preco', 'quantidade_minima', 'ativo'];
 
   const missingCols = expectedCols.filter((col) => !header.includes(col));
-  if (missingCols.length > 0) {
+  const duplicate = expectedCols.find((col) => header.indexOf(col) !== header.lastIndexOf(col));
+  if (missingCols.length > 0 || duplicate || text.includes('�')) {
     return {
       validRows: [],
-      errors: [`Colunas obrigatórias ausentes na planilha: ${missingCols.join(', ')}`],
+      errors: [text.includes('�') ? 'Salve a planilha como CSV UTF-8 para preservar os acentos.'
+        : duplicate ? 'Coluna repetida no modelo: ' + duplicate
+        : `Colunas obrigatórias ausentes na planilha: ${missingCols.join(', ')}`],
       summary: {
         validCount: 0,
         errorCount: 1,
@@ -175,6 +179,10 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
     }
 
     const lineNum = i + 1;
+    if (row.length !== header.length) {
+      errors.push('Linha ' + lineNum + ': confira as ' + header.length + ' colunas do modelo.');
+      continue;
+    }
     const itemErrors = [];
 
     const categoriaRaw = row[colIndices.categoria] || '';
@@ -318,7 +326,7 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
   };
 }
 
-export function validateCatalogLimits(content) {
+export function validateCatalogLimits(content, maxActiveItems = 20) {
   let totalCount = 0;
   let activeCount = 0;
   for (const cat of content?.categories || []) {
@@ -331,11 +339,11 @@ export function validateCatalogLimits(content) {
   }
   const byteLength = utf8Encoder.encode(JSON.stringify(content)).length;
 
-  if (activeCount > 20) {
+  if (activeCount > maxActiveItems) {
     return {
       ok: false,
       code: 'MAX_ACTIVE_ITEMS_EXCEEDED',
-      message: `O resultado teria ${activeCount} itens ativos, acima do limite de 20 itens ativos no plano gratuito.`,
+      message: `O resultado teria ${activeCount} itens ativos, acima do limite de ${maxActiveItems} itens ativos do plano.`,
       activeCount,
       totalCount,
       byteLength
@@ -369,9 +377,11 @@ export function applyCSVToCatalog(content, validRows, mode = 'merge') {
   if (!Array.isArray(cloned.categories)) cloned.categories = [];
 
   // Preserve previous imageUrl map even in replace mode (per catalog-csv-contract.md)
+  const categoryImages = new Map();
   const previousImagesByKey = new Map();
   for (const cat of cloned.categories) {
     const catNorm = normalizeKey(cat?.name);
+    if (cat?.imageUrl) categoryImages.set(catNorm, cat.imageUrl);
     for (const item of cat?.items || []) {
       const itemNorm = normalizeKey(item?.name);
       if (catNorm && itemNorm && typeof item?.imageUrl === 'string' && item.imageUrl.trim()) {
@@ -419,6 +429,7 @@ export function applyCSVToCatalog(content, validRows, mode = 'merge') {
         category = {
           id: `cat-${Date.now()}-${seq}`,
           name: row.categoria,
+          ...(categoryImages.has(catNorm) ? { imageUrl: categoryImages.get(catNorm) } : {}),
           items: []
         };
         cloned.categories.push(category);

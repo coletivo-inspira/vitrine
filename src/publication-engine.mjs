@@ -203,7 +203,7 @@ const ALLOWED_ITEM_KEYS = new Set([
   'extras',
   'externalBridge'
 ]);
-const ALLOWED_CATEGORY_KEYS = new Set(['id', 'name', 'items']);
+const ALLOWED_CATEGORY_KEYS = new Set(['id', 'name', 'items', 'imageUrl']);
 const ALLOWED_COMPONENT_KEYS = new Set([
   'name',
   'description',
@@ -936,6 +936,7 @@ export function projectPublicStorefrontMenu(draftContent, site = {}, limits = {}
         projectedCategories.push({
           id: catId,
           name: catName,
+          ...(rawCat.imageUrl ? { imageUrl: validateSafePublicHttpsUrl(rawCat.imageUrl) } : {}),
           items: catItems
         });
       }
@@ -1158,6 +1159,7 @@ export function renderStorefrontCatalogMarkup(menu, { basePath = `/${menu?.slug 
       return [
         `<section class="menu-category" id="cat-${escapeHtml(cat.id)}">`,
         `  <div class="menu-category-header">`,
+        ...(cat.imageUrl ? [`    <img class="category-photo" alt="" width="48" height="48" loading="lazy" src="${escapeHtml(cat.imageUrl)}">`] : []),
         `    <h2 class="menu-category-title">${escapeHtml(cat.name)}</h2>`,
         `    <span class="menu-category-count">${escapeHtml(countLabel)}</span>`,
         `  </div>`,

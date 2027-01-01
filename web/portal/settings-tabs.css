@@ -1,0 +1,54 @@
+.settings-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.settings-tabs button {
+  flex: none;
+  scroll-snap-align: center;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.settings-tabs button:hover,
+.settings-tabs button:focus-visible {
+  border-color: var(--orange);
+}
+
+.settings-tabs.has-more {
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+
+.settings-tabs button[aria-selected="true"] {
+  border-color: var(--orange);
+  background: var(--apricot);
+  font-weight: 700;
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.settings-webhook:has(> [hidden]) {
+  display: none;
+}
+
+.settings-webhook > summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+}

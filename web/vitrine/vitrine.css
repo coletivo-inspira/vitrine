@@ -632,6 +632,8 @@ html[data-theme="dark"] .storefront-highlight-icon {
   gap: 16px;
 }
 
+.category-photo { border-radius: 10px; object-fit: cover; }
+
 .menu-category-header {
   display: flex;
   align-items: baseline;
