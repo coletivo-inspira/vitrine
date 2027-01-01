@@ -474,7 +474,10 @@ test('Spec 008 PR (e) - Métricas Agregadas sem Dados Pessoais e Painel de Insig
       'route_click',
       'qr_visit',
       'notify_click',
-      'payment_link_click'
+      'payment_link_click',
+      'integration_checkout_click',
+      'integration_checkout_ifood',
+      'integration_checkout_food99'
     ]);
     assert.deepEqual(ALLOWED_INSIGHTS_PERIODS, ['7d', '30d', '90d']);
     assert.equal(isBotUserAgent('Googlebot/2.1'), true);

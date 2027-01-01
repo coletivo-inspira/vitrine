@@ -1226,6 +1226,8 @@ function initializeEditorWorkspace({ skipAutosave = false } = {}) {
   mountDispatchPanel({ getContent: () => currentDraft?.content });
   mountDeliveryPanel({
     getContent: () => currentDraft?.content,
+    getSiteId: () => (currentIsOnline && currentSite?.id ? currentSite.id : null),
+    apiFetch: currentIsOnline ? (url, init) => fetch(url, init) : null,
     onChange: () => {
       renderTemplateVarsAndHighlight();
       updateDraftAndPreview();

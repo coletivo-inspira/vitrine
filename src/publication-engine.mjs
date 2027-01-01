@@ -14,7 +14,7 @@ import { projectPublicPlace } from './business-hours.mjs';
 import { renderStorefrontPlaceHtml } from '../web/assets/storefront-place.mjs';
 import { HIGHLIGHT_ICON_PATHS, highlightIconSvg } from '../web/assets/highlight-icons.mjs';
 import { STOREFRONT_PALETTES_CSS } from '../web/assets/storefront-palettes.mjs';
-import { deliveryPlatformLinks, projectPublicDeliveryArea, projectPublicDeliveryPlatforms } from '../web/assets/delivery.mjs';
+import { DELIVERY_PLATFORMS, deliveryPlatformLinks, projectPublicDeliveryArea, projectPublicDeliveryPlatforms } from '../web/assets/delivery.mjs';
 import { ITEM_ORDER_CSS, normalizeItemOptions, usesItemOrderFlow } from '../web/assets/item-options.mjs';
 import {
   DEFAULT_SHARE_DESCRIPTION,
@@ -54,6 +54,7 @@ import {
   normalizePaymentLinkLabel
 } from '../web/assets/payment-link.mjs';
 import {
+  ALLOWED_EXTERNAL_REF_PROVIDERS,
   DEFAULT_TEMPLATE,
   PAYMENT_LINK_HOSTS,
   PortalValidationError,
@@ -66,11 +67,13 @@ import {
   validateComponentsConfig,
   validateDraftContent,
   validateMessagesConfig,
+  validateOfficialPartnerHttpsUrl,
   validateOrderFieldsConfig,
   validateSafePublicHttpsUrl
 } from './portal-validation.mjs';
 
 const utf8Encoder = new TextEncoder();
+const EXTERNAL_ITEM_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 
 export const FORBIDDEN_PUBLIC_KEYS = Object.freeze([
   'deliveryCouriers',
@@ -112,8 +115,32 @@ export const FORBIDDEN_PUBLIC_KEYS = Object.freeze([
   'current_period_end',
   'graceUntil',
   'grace_until',
-  'entitlements'
+  'entitlements',
+  'externalRef',
+  'externalProtectedFields',
+  'tokenCiphertext',
+  'token_ciphertext',
+  'access_token',
+  'refresh_token',
+  'clientSecret',
+  'client_secret',
+  'userCode',
+  'user_code',
+  'authorizationCode',
+  'authorization_code',
+  'oauthState',
+  'oauth_state',
+  'rawPayload',
+  'raw_payload',
+  'siteIntegrations',
+  'site_integrations',
+  'syncLogs',
+  'sync_logs',
+  'merchantId',
+  'externalCategoryId',
+  'syncedAt'
 ]);
+const FORBIDDEN_PUBLIC_KEY_SET = new Set(FORBIDDEN_PUBLIC_KEYS);
 
 const ALLOWED_TOP_LEVEL_MENU_KEYS = new Set([
   'schemaVersion',
@@ -173,7 +200,8 @@ const ALLOWED_ITEM_KEYS = new Set([
   'paymentLink',
   'sizes',
   'halfAndHalf',
-  'extras'
+  'extras',
+  'externalBridge'
 ]);
 const ALLOWED_CATEGORY_KEYS = new Set(['id', 'name', 'items']);
 const ALLOWED_COMPONENT_KEYS = new Set([
@@ -328,13 +356,155 @@ function assertPublicPaymentLink(item) {
   }
 }
 
+function sanitizeOfficialPartnerUrl(provider, rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return undefined;
+  try {
+    return validateOfficialPartnerHttpsUrl(provider, rawUrl, 'PRIVATE_FIELD_LEAKAGE');
+  } catch {
+    return undefined;
+  }
+}
+
+function projectExternalBridge(rawItem) {
+  const ref = rawItem?.externalRef;
+  if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return undefined;
+  const provider = typeof ref.provider === 'string' ? ref.provider.trim() : '';
+  if (!ALLOWED_EXTERNAL_REF_PROVIDERS.includes(provider)) return undefined;
+  const itemId =
+    typeof ref.externalItemId === 'string' && EXTERNAL_ITEM_ID_PATTERN.test(ref.externalItemId.trim())
+      ? ref.externalItemId.trim()
+      : undefined;
+  const itemUrl = sanitizeOfficialPartnerUrl(provider, ref.externalItemUrl);
+  if (!itemId && !itemUrl) return undefined;
+  return {
+    [provider]: {
+      ...(itemId ? { itemId } : {}),
+      ...(itemUrl ? { itemUrl } : {})
+    }
+  };
+}
+
+function assertPublicExternalBridge(item) {
+  if (item.externalBridge === undefined) return;
+  const bridge = item.externalBridge;
+  const leakage = (message) => new PortalValidationError(422, 'PRIVATE_FIELD_LEAKAGE', message);
+  if (!bridge || typeof bridge !== 'object' || Array.isArray(bridge)) {
+    throw leakage('Bloco externalBridge público inválido.');
+  }
+  const providers = Object.keys(bridge);
+  if (providers.length === 0) {
+    throw leakage('Bloco externalBridge público vazio.');
+  }
+  for (const platformId of providers) {
+    if (!ALLOWED_EXTERNAL_REF_PROVIDERS.includes(platformId)) {
+      throw leakage(`Plataforma não permitida em externalBridge: ${platformId}.`);
+    }
+    const entry = bridge[platformId];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw leakage(`Entrada inválida em externalBridge.${platformId}.`);
+    }
+    const keys = Object.keys(entry);
+    if (keys.length === 0 || keys.some((key) => key !== 'itemId' && key !== 'itemUrl')) {
+      throw leakage(`Campos não permitidos em externalBridge.${platformId}.`);
+    }
+    if (
+      entry.itemId !== undefined &&
+      (typeof entry.itemId !== 'string' || !EXTERNAL_ITEM_ID_PATTERN.test(entry.itemId))
+    ) {
+      throw leakage(`Identificador inválido em externalBridge.${platformId}.itemId.`);
+    }
+    if (entry.itemUrl !== undefined) {
+      const canonicalUrl = validateOfficialPartnerHttpsUrl(platformId, entry.itemUrl, 'PRIVATE_FIELD_LEAKAGE');
+      if (canonicalUrl !== entry.itemUrl) {
+        throw leakage(`URL não normalizada em externalBridge.${platformId}.itemUrl.`);
+      }
+    }
+  }
+}
+
+const ALLOWED_PUBLIC_DELIVERY_PLATFORM_KEYS = new Set([
+  'storeUrl',
+  'enabled',
+  'checkoutMode',
+  'preferredForCheckout'
+]);
+
+function assertPublicDeliveryPlatforms(menuArtifact) {
+  if (menuArtifact.deliveryPlatforms === undefined) return;
+  const platforms = menuArtifact.deliveryPlatforms;
+  const leakage = (message) => new PortalValidationError(422, 'PRIVATE_FIELD_LEAKAGE', message);
+  if (!platforms || typeof platforms !== 'object' || Array.isArray(platforms)) {
+    throw leakage('Bloco deliveryPlatforms público inválido.');
+  }
+  for (const [platformId, entry] of Object.entries(platforms)) {
+    if (!DELIVERY_PLATFORMS.some((platform) => platform.id === platformId)) {
+      throw leakage(`Plataforma desconhecida em deliveryPlatforms: ${platformId}.`);
+    }
+    if (typeof entry === 'string') {
+      const canonicalUrl = validateOfficialPartnerHttpsUrl(platformId, entry, 'PRIVATE_FIELD_LEAKAGE');
+      if (canonicalUrl !== entry) {
+        throw leakage(`URL inválida em deliveryPlatforms.${platformId}.`);
+      }
+      continue;
+    }
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw leakage(`Entrada inválida em deliveryPlatforms.${platformId}.`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!ALLOWED_PUBLIC_DELIVERY_PLATFORM_KEYS.has(key)) {
+        throw leakage(`Campo não permitido em deliveryPlatforms.${platformId}: ${key}.`);
+      }
+    }
+    const canonicalUrl = validateOfficialPartnerHttpsUrl(platformId, entry.storeUrl, 'PRIVATE_FIELD_LEAKAGE');
+    if (canonicalUrl !== entry.storeUrl) {
+      throw leakage(`URL inválida em deliveryPlatforms.${platformId}.storeUrl.`);
+    }
+    if (typeof entry.enabled !== 'boolean') {
+      throw leakage(`Campo enabled inválido em deliveryPlatforms.${platformId}.`);
+    }
+    if (entry.checkoutMode !== undefined && entry.checkoutMode !== 'assisted_handoff') {
+      throw leakage(`Modo de checkout não permitido em deliveryPlatforms.${platformId}.`);
+    }
+    if (entry.preferredForCheckout !== undefined && typeof entry.preferredForCheckout !== 'boolean') {
+      throw leakage(`Campo preferredForCheckout inválido em deliveryPlatforms.${platformId}.`);
+    }
+  }
+}
+
+function isAllowedStructureActivePath(path) {
+  return /^structure\.pages\[\d+\](?:\.sections\[\d+\])?\.active$/.test(path);
+}
+
+function assertDeepNoForbiddenKeys(value, path = '', seen = new WeakSet()) {
+  if (!value || typeof value !== 'object') return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertDeepNoForbiddenKeys(value[i], `${path}[${i}]`, seen);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    const nextPath = path ? `${path}.${key}` : key;
+    if (FORBIDDEN_PUBLIC_KEY_SET.has(key) && !(key === 'active' && isAllowedStructureActivePath(nextPath))) {
+      throw new PortalValidationError(
+        422,
+        'PRIVATE_FIELD_LEAKAGE',
+        `Campo não permitido no artefato público: ${nextPath}`
+      );
+    }
+    assertDeepNoForbiddenKeys(value[key], nextPath, seen);
+  }
+}
+
 export function assertNoPrivateLeakage(menuArtifact) {
   if (!menuArtifact || typeof menuArtifact !== 'object' || Array.isArray(menuArtifact)) {
     throw new PortalValidationError(422, 'INVALID_PUBLIC_MENU', 'Artefato público inválido.');
   }
 
   for (const key of Object.keys(menuArtifact)) {
-    if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_TOP_LEVEL_MENU_KEYS.has(key)) {
+    if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_TOP_LEVEL_MENU_KEYS.has(key)) {
       throw new PortalValidationError(
         422,
         'PRIVATE_FIELD_LEAKAGE',
@@ -398,6 +568,7 @@ export function assertNoPrivateLeakage(menuArtifact) {
   assertPublicFeatures(menuArtifact);
   assertPublicFooter(menuArtifact);
   assertPublicChannels(menuArtifact);
+  assertPublicDeliveryPlatforms(menuArtifact);
 
   if (menuArtifact.components !== undefined) {
     if (
@@ -408,7 +579,7 @@ export function assertNoPrivateLeakage(menuArtifact) {
       throw new PortalValidationError(422, 'PRIVATE_FIELD_LEAKAGE', 'Bloco components inválido.');
     }
     for (const key of Object.keys(menuArtifact.components)) {
-      if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_COMPONENT_KEYS.has(key)) {
+      if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_COMPONENT_KEYS.has(key)) {
         throw new PortalValidationError(
           422,
           'PRIVATE_FIELD_LEAKAGE',
@@ -427,7 +598,7 @@ export function assertNoPrivateLeakage(menuArtifact) {
       throw new PortalValidationError(422, 'PRIVATE_FIELD_LEAKAGE', 'Bloco orderFields inválido.');
     }
     for (const key of Object.keys(menuArtifact.orderFields)) {
-      if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_ORDER_FIELD_KEYS.has(key)) {
+      if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_ORDER_FIELD_KEYS.has(key)) {
         throw new PortalValidationError(
           422,
           'PRIVATE_FIELD_LEAKAGE',
@@ -446,7 +617,7 @@ export function assertNoPrivateLeakage(menuArtifact) {
       throw new PortalValidationError(422, 'PRIVATE_FIELD_LEAKAGE', 'Bloco messages inválido.');
     }
     for (const key of Object.keys(menuArtifact.messages)) {
-      if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_MESSAGE_KEYS.has(key)) {
+      if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_MESSAGE_KEYS.has(key)) {
         throw new PortalValidationError(
           422,
           'PRIVATE_FIELD_LEAKAGE',
@@ -458,7 +629,7 @@ export function assertNoPrivateLeakage(menuArtifact) {
 
   for (const item of menuArtifact.items ?? []) {
     for (const key of Object.keys(item)) {
-      if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_ITEM_KEYS.has(key)) {
+      if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_ITEM_KEYS.has(key)) {
         throw new PortalValidationError(
           422,
           'PRIVATE_FIELD_LEAKAGE',
@@ -469,11 +640,12 @@ export function assertNoPrivateLeakage(menuArtifact) {
     assertPublicItemPageFields(item);
     assertPublicItemAvailability(item);
     assertPublicPaymentLink(item);
+    assertPublicExternalBridge(item);
   }
 
   for (const category of menuArtifact.categories ?? []) {
     for (const key of Object.keys(category)) {
-      if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_CATEGORY_KEYS.has(key)) {
+      if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_CATEGORY_KEYS.has(key)) {
         throw new PortalValidationError(
           422,
           'PRIVATE_FIELD_LEAKAGE',
@@ -483,7 +655,7 @@ export function assertNoPrivateLeakage(menuArtifact) {
     }
     for (const item of category.items ?? []) {
       for (const key of Object.keys(item)) {
-        if (FORBIDDEN_PUBLIC_KEYS.includes(key) || !ALLOWED_ITEM_KEYS.has(key)) {
+        if (FORBIDDEN_PUBLIC_KEY_SET.has(key) || !ALLOWED_ITEM_KEYS.has(key)) {
           throw new PortalValidationError(
             422,
             'PRIVATE_FIELD_LEAKAGE',
@@ -493,8 +665,11 @@ export function assertNoPrivateLeakage(menuArtifact) {
       }
       assertPublicItemAvailability(item);
       assertPublicPaymentLink(item);
+      assertPublicExternalBridge(item);
     }
   }
+
+  assertDeepNoForbiddenKeys(menuArtifact);
 }
 
 export async function computeSha256Hex(input) {
@@ -663,6 +838,8 @@ export function projectPublicStorefrontMenu(draftContent, site = {}, limits = {}
         Object.assign(extras, normalizeItemOptions(rawItem).options);
         const paymentLink = projectPaymentLink(rawItem, extras);
         if (paymentLink) extras.paymentLink = paymentLink;
+        const externalBridge = projectExternalBridge(rawItem);
+        if (externalBridge) extras.externalBridge = externalBridge;
         extras.pageFields = projectItemPageFields(rawItem);
         rawItemExtrasById.set(itemId, extras);
       }
@@ -708,6 +885,7 @@ export function projectPublicStorefrontMenu(draftContent, site = {}, limits = {}
       ...(extras.sizes !== undefined ? { sizes: extras.sizes } : {}),
       ...(extras.halfAndHalf !== undefined ? { halfAndHalf: extras.halfAndHalf } : {}),
       ...(extras.extras !== undefined ? { extras: extras.extras } : {}),
+      ...(extras.externalBridge !== undefined ? { externalBridge: extras.externalBridge } : {}),
       ...extras.pageFields
     };
     validatedItemsById.set(item.id, projectedItem);

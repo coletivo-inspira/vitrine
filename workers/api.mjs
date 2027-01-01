@@ -70,6 +70,11 @@ import {
   DELETION_STATUS_PATHS, handleAutoReplyRoute, handleDeletionStatusPage, matchAutoReplyRoute, runAutoReplyMaintenance
 } from '../src/auto-reply/routes.mjs';
 import { createMemoryAutoReply, createRestAutoReply } from '../src/auto-reply/store.mjs';
+import { createIfoodAdapter } from '../src/integrations/adapters/ifood.mjs';
+import { createFood99Adapter } from '../src/integrations/adapters/food99.mjs';
+import { createIntegrationRegistry } from '../src/integrations/registry.mjs';
+import { handleIntegrationRoute, matchIntegrationRoute } from '../src/integrations/routes.mjs';
+import { createMemorySiteIntegrations, createRestSiteIntegrations } from '../src/integrations/store.mjs';
 import { CHANNELS_PATH, handleChannelsRequest } from '../src/channels.mjs';
 import { TECHNICAL_MAX_ACTIVE_ITEMS } from '../src/plans.mjs';
 import { handleBillingRoute, isBillingRoute } from '../src/billing/routes.mjs';
@@ -1256,6 +1261,7 @@ export function createMemoryStore(initial = DEFAULT_MEMORY_SEED) {
     ...createMemoryQuoteWebhooks({ sites }),
     ...createMemoryTeamInvitations({ sites, memberships, profiles, auditLogs, roleFor: getRoleForSite }),
     ...createMemoryAutoReply({ sites, publicationsBySlug, memberships }),
+    ...createMemorySiteIntegrations({ sites, memberships, auditLogs }),
 
     async getItemLikes(slug, visitorHash = null) {
       const { siteId, itemIds } = await resolveLikeTarget(this, slug);
@@ -2039,6 +2045,7 @@ export function createSupabaseRestStore({ supabaseUrl, supabaseAnonKey, fetch: c
     ...createRestQuoteWebhooks({ baseUrl, fetchImpl, authHeaders }),
     ...createRestTeamInvitations({ baseUrl, fetchImpl, authHeaders }),
     ...createRestAutoReply({ baseUrl, fetchImpl, authHeaders }),
+    ...createRestSiteIntegrations({ baseUrl, fetchImpl, authHeaders }),
 
     async getProfile(userId, { token } = {}) {
       const [profileRes, interestsRes] = await Promise.all([
@@ -4432,6 +4439,33 @@ export function createApiHandler(deps = {}) {
             fetch: deps.fetch,
             ...(deps.autoReplyAdapterFor ? { adapterFor: deps.autoReplyAdapterFor } : {}),
             ...(deps.autoReplyWait ? { wait: deps.autoReplyWait } : {})
+          }
+        });
+      }
+
+      const integrationRoute = matchIntegrationRoute(pathname);
+      if (integrationRoute) {
+        const adapterOptions = deps.fetch ? { env, fetchImpl: deps.fetch } : { env };
+        const registry = deps.integrationRegistry ?? createIntegrationRegistry([
+          createIfoodAdapter(adapterOptions),
+          createFood99Adapter(adapterOptions)
+        ]);
+        return await handleIntegrationRoute({
+          route: integrationRoute, request, url, method, store, env, ctx: _ctx,
+          deps: {
+            resolveUser: () => resolveSessionUser(request, env, deps),
+            respond: jsonResponse,
+            guardMutation: validateMutationOriginAndJson,
+            readJson: async (req) => {
+              const rawText = await req.clone().text();
+              if (!rawText || !rawText.trim()) return { rawText: '', parsed: {} };
+              return parseJsonRequest(req);
+            },
+            portalOrigin: resolvePublicOrigins(env, deps).portalOrigin,
+            fetch: deps.fetch,
+            registry,
+            ...(deps.integrationAdapterFor ? { adapterFor: deps.integrationAdapterFor } : {}),
+            ...(deps.integrationCatalogSync ? { catalogSync: deps.integrationCatalogSync } : {})
           }
         });
       }
