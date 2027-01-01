@@ -11,7 +11,7 @@ import { collectPlaceErrors } from './business-hours.mjs';
 import { validateLocalSeo } from '../web/assets/local-seo.mjs';
 import { validateQuoteLeadConfig } from '../web/assets/quote-lead.mjs';
 import { channelDraftErrors } from '../web/assets/channels.mjs';
-import { deliveryDraftErrors, isValidDeliveryFeeCents } from '../web/assets/delivery.mjs';
+import { DELIVERY_PLATFORMS, deliveryDraftErrors, isValidDeliveryFeeCents } from '../web/assets/delivery.mjs';
 import { itemOptionTexts, normalizeItemOptions } from '../web/assets/item-options.mjs';
 import { itemPageTexts, normalizeItemPageFields } from '../web/assets/item-page-fields.mjs';
 import {
@@ -181,9 +181,50 @@ export const ALLOWED_WHATSAPP_VARIABLES = Object.freeze([
 export const CATALOG_IMAGES_BUCKET = 'catalog-images';
 export const MAX_CATALOG_IMAGE_BYTES = 262144;
 
+export const INTEGRATION_CHECKOUT_METRIC_EVENTS = Object.freeze([
+  'integration_checkout_click',
+  'integration_checkout_ifood',
+  'integration_checkout_food99'
+]);
+export const ALLOWED_EXTERNAL_REF_PROVIDERS = Object.freeze(['ifood', 'food99']);
+export const ALLOWED_EXTERNAL_PROTECTED_FIELDS = Object.freeze([
+  'name',
+  'description',
+  'priceCents',
+  'imageUrl',
+  'sizes',
+  'extras',
+  'halfAndHalf'
+]);
+const ALLOWED_EXTERNAL_REF_KEYS = Object.freeze([
+  'provider',
+  'merchantId',
+  'externalCategoryId',
+  'externalItemId',
+  'externalItemName',
+  'externalItemUrl',
+  'syncedAt'
+]);
+const EXTERNAL_ITEM_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+const EXTERNAL_SAFE_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+const INTEGRATION_METRIC_FORBIDDEN_KEYS = Object.freeze([
+  'items',
+  'email',
+  'phone',
+  'whatsapp',
+  'name',
+  'customerName',
+  'address',
+  'cpf',
+  'cnpj',
+  'document',
+  'token'
+]);
+
 // Única lista de métricas no código; o banco espelha em private.site_metric_names()
 // e private.site_item_metric_names() (migrações 20261116000200_metrics_source.sql,
-// 20261116001200_metric_notify_click.sql e 20261116001700_metric_payment_link_click.sql).
+// 20261116001200_metric_notify_click.sql, 20261116001700_metric_payment_link_click.sql
+// e 20270101001000_site_integrations.sql).
 // Um novo nome entra aqui e numa migração que recria essas duas funções.
 export const ALLOWED_METRIC_EVENT_TYPES = Object.freeze([
   'visit',
@@ -193,7 +234,8 @@ export const ALLOWED_METRIC_EVENT_TYPES = Object.freeze([
   'route_click',
   'qr_visit',
   NOTIFY_CLICK_METRIC,
-  PAYMENT_LINK_CLICK_METRIC
+  PAYMENT_LINK_CLICK_METRIC,
+  ...INTEGRATION_CHECKOUT_METRIC_EVENTS
 ]);
 // Métricas por item exigem itemId e não carregam origem.
 export const ITEM_METRIC_EVENT_TYPES = Object.freeze(['item_view', 'item_select']);
@@ -1449,6 +1491,152 @@ export function validateItemPaymentLink(item, hosts = PAYMENT_LINK_HOSTS) {
   return link.label;
 }
 
+/** Valida uma URL HTTPS estrita no domínio oficial do parceiro (sem credenciais nem porta). */
+export function validateOfficialPartnerHttpsUrl(provider, rawUrl, errorCode = 'INVALID_EXTERNAL_REF') {
+  const platform = DELIVERY_PLATFORMS.find((entry) => entry.id === provider);
+  const raw = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!platform || !raw || raw.length > 500 || /[\u0000-\u001f\u007f]|\s/.test(raw) || !/^https:\/\//i.test(raw)) {
+    throw new PortalValidationError(
+      422,
+      errorCode,
+      'Use uma URL HTTPS válida no domínio oficial do parceiro, sem credenciais nem porta.'
+    );
+  }
+  const authority = raw.slice('https://'.length).split(/[/?#]/, 1)[0];
+  if (!authority || authority.includes(':') || authority.includes('@')) {
+    throw new PortalValidationError(
+      422,
+      errorCode,
+      'Use uma URL HTTPS válida no domínio oficial do parceiro, sem credenciais nem porta.'
+    );
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new PortalValidationError(
+      422,
+      errorCode,
+      'Use uma URL HTTPS válida no domínio oficial do parceiro, sem credenciais nem porta.'
+    );
+  }
+  const host = parsed.hostname.toLowerCase();
+  const validHost = host === platform.domain || host.endsWith(`.${platform.domain}`);
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || !validHost) {
+    throw new PortalValidationError(
+      422,
+      errorCode,
+      `A URL externa do ${platform.label} deve usar https:// no domínio ${platform.domain}, sem credenciais nem porta.`
+    );
+  }
+  return parsed.href;
+}
+
+/** Valida a referência externa privada do item no rascunho (iFood/99Food). */
+export function validateItemExternalRef(item) {
+  const ref = item?.externalRef;
+  if (ref === undefined || ref === null) return;
+  if (typeof ref !== 'object' || Array.isArray(ref)) {
+    throw new PortalValidationError(
+      422,
+      'INVALID_EXTERNAL_REF',
+      'A referência externa (externalRef) do item deve ser um objeto válido.'
+    );
+  }
+  for (const key of Object.keys(ref)) {
+    if (!ALLOWED_EXTERNAL_REF_KEYS.includes(key)) {
+      throw new PortalValidationError(
+        422,
+        'INVALID_EXTERNAL_REF',
+        `Campo desconhecido em externalRef: ${key}.`
+      );
+    }
+  }
+  const provider = typeof ref.provider === 'string' ? ref.provider.trim() : '';
+  if (!ALLOWED_EXTERNAL_REF_PROVIDERS.includes(provider)) {
+    throw new PortalValidationError(
+      422,
+      'INVALID_EXTERNAL_REF',
+      'O provedor de externalRef deve ser "ifood" ou "food99".'
+    );
+  }
+  for (const idField of ['merchantId', 'externalCategoryId']) {
+    if (ref[idField] !== undefined && ref[idField] !== null && ref[idField] !== '') {
+      if (typeof ref[idField] !== 'string' || !EXTERNAL_SAFE_ID_PATTERN.test(ref[idField].trim())) {
+        throw new PortalValidationError(
+          422,
+          'INVALID_EXTERNAL_REF',
+          `O campo ${idField} em externalRef deve ser um identificador curto e seguro.`
+        );
+      }
+      assertNoDangerousTextPayload(ref[idField], 422, 'INVALID_EXTERNAL_REF');
+    }
+  }
+  if (ref.externalItemId !== undefined && ref.externalItemId !== null && ref.externalItemId !== '') {
+    if (typeof ref.externalItemId !== 'string' || !EXTERNAL_ITEM_ID_PATTERN.test(ref.externalItemId.trim())) {
+      throw new PortalValidationError(
+        422,
+        'INVALID_EXTERNAL_REF',
+        'O campo externalItemId deve conter até 128 caracteres alfanuméricos, ponto, sublinhado ou hífen.'
+      );
+    }
+  }
+  if (ref.externalItemName !== undefined && ref.externalItemName !== null && ref.externalItemName !== '') {
+    if (typeof ref.externalItemName !== 'string' || ref.externalItemName.trim().length > 160) {
+      throw new PortalValidationError(
+        422,
+        'INVALID_EXTERNAL_REF',
+        'O campo externalItemName deve ter no máximo 160 caracteres.'
+      );
+    }
+    assertNoDangerousTextPayload(ref.externalItemName, 422, 'INVALID_EXTERNAL_REF');
+  }
+  if (ref.externalItemUrl !== undefined && ref.externalItemUrl !== null && ref.externalItemUrl !== '') {
+    validateOfficialPartnerHttpsUrl(provider, ref.externalItemUrl, 'INVALID_EXTERNAL_REF');
+  }
+  if (ref.syncedAt !== undefined && ref.syncedAt !== null && ref.syncedAt !== '') {
+    if (typeof ref.syncedAt !== 'string' || ref.syncedAt.trim().length > 64 || Number.isNaN(Date.parse(ref.syncedAt.trim()))) {
+      throw new PortalValidationError(
+        422,
+        'INVALID_EXTERNAL_REF',
+        'O campo syncedAt em externalRef deve ser uma data/hora ISO válida.'
+      );
+    }
+    assertNoDangerousTextPayload(ref.syncedAt, 422, 'INVALID_EXTERNAL_REF');
+  }
+}
+
+/** Valida a lista de campos protegidos contra sobrescrita automática na sincronização. */
+export function validateItemExternalProtectedFields(item) {
+  const fields = item?.externalProtectedFields;
+  if (fields === undefined || fields === null) return;
+  if (!Array.isArray(fields) || fields.length > ALLOWED_EXTERNAL_PROTECTED_FIELDS.length) {
+    throw new PortalValidationError(
+      422,
+      'INVALID_EXTERNAL_PROTECTED_FIELDS',
+      'A lista externalProtectedFields deve ser um array com nomes de campos permitidos.'
+    );
+  }
+  const seen = new Set();
+  for (const entry of fields) {
+    if (typeof entry !== 'string' || !ALLOWED_EXTERNAL_PROTECTED_FIELDS.includes(entry)) {
+      throw new PortalValidationError(
+        422,
+        'INVALID_EXTERNAL_PROTECTED_FIELDS',
+        `Campo protegido inválido em externalProtectedFields: ${String(entry)}.`
+      );
+    }
+    if (seen.has(entry)) {
+      throw new PortalValidationError(
+        422,
+        'INVALID_EXTERNAL_PROTECTED_FIELDS',
+        `Campo protegido duplicado em externalProtectedFields: ${entry}.`
+      );
+    }
+    seen.add(entry);
+  }
+}
+
 export function isItemActive(item) {
   if (!item || typeof item !== 'object') return false;
   return item.active !== false && item.available !== false;
@@ -1720,6 +1908,8 @@ export function validateDraftContent(content, options = {}) {
     }
 
     validateItemAvailability(item);
+    validateItemExternalRef(item);
+    validateItemExternalProtectedFields(item);
 
     if (item.name !== undefined) {
       if (typeof item.name !== 'string' || !item.name.trim() || item.name.trim().length > 160) {
@@ -2070,6 +2260,33 @@ export function validateEventsBatchPayload(payload, { rawByteLength = 0, now = n
       itemId = rawEvent.itemId.trim();
     }
 
+    let platform;
+    if (INTEGRATION_CHECKOUT_METRIC_EVENTS.includes(type)) {
+      for (const forbiddenKey of INTEGRATION_METRIC_FORBIDDEN_KEYS) {
+        if (
+          rawEvent[forbiddenKey] !== undefined &&
+          rawEvent[forbiddenKey] !== null &&
+          (forbiddenKey === 'items' || rawEvent[forbiddenKey] !== '')
+        ) {
+          throw new PortalValidationError(
+            400,
+            'INVALID_EVENTS_BATCH',
+            'Eventos de checkout em integrações não aceitam lista de itens nem dados pessoais.'
+          );
+        }
+      }
+      if (type === 'integration_checkout_click' && rawEvent.platform !== undefined && rawEvent.platform !== null && rawEvent.platform !== '') {
+        if (typeof rawEvent.platform !== 'string' || !ALLOWED_EXTERNAL_REF_PROVIDERS.includes(rawEvent.platform.trim())) {
+          throw new PortalValidationError(
+            400,
+            'INVALID_EVENTS_BATCH',
+            'O campo platform deve ser "ifood" ou "food99".'
+          );
+        }
+        platform = rawEvent.platform.trim();
+      }
+    }
+
     let estimatedCents = 0;
     if (type === 'whatsapp_order' && rawEvent.estimatedCents !== undefined && rawEvent.estimatedCents !== null) {
       if (
@@ -2093,6 +2310,7 @@ export function validateEventsBatchPayload(payload, { rawByteLength = 0, now = n
       date: dateStr,
       count,
       estimatedCents,
+      ...(platform ? { platform } : {}),
       ...normalizeEventOrigin(type, rawEvent)
     });
   }

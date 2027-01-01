@@ -13,8 +13,24 @@ import {
   normalizeDeliveryArea,
   normalizeDeliveryPlatformUrl
 } from '../assets/delivery.mjs';
+import {
+  mountIntegrationsPanel,
+  readDeliveryPlatformEntry,
+  writeDeliveryPlatformEntry
+} from './integrations-panel.mjs';
 
-const panel = { getContent: () => null, onChange: () => {}, container: null, doc: null, rows: [], platformDrafts: {} };
+const panel = {
+  getContent: () => null,
+  onChange: () => {},
+  getSiteId: null,
+  apiFetch: null,
+  container: null,
+  integrationsHost: null,
+  externalIntegrationsContainer: null,
+  doc: null,
+  rows: [],
+  platformDrafts: {}
+};
 
 function el(tag, attrs = {}, children = []) {
   const node = panel.doc.createElement(tag);
@@ -70,12 +86,13 @@ function renderPlatforms() {
   const rows = DELIVERY_PLATFORMS.map((platform) => {
     const id = `delivery-platform-${platform.id}`;
     const problemId = `${id}-problem`;
+    const currentEntry = readDeliveryPlatformEntry(draft.deliveryPlatforms?.[platform.id]);
     const input = el('input', {
       type: 'url', id, className: 'item-input input-styled-height', inputmode: 'url',
       placeholder: `https://${platform.id === 'ifood' ? 'www.ifood.com.br/delivery/...' : 'food.99app.com/...'}`,
       'aria-describedby': problemId
     });
-    input.value = panel.platformDrafts[platform.id] ?? draft.deliveryPlatforms?.[platform.id] ?? '';
+    input.value = panel.platformDrafts[platform.id] ?? currentEntry.storeUrl ?? '';
     const problem = el('span', { id: problemId, className: 'form-error-msg', hidden: true, role: 'alert' });
     const check = () => {
       const value = input.value.trim();
@@ -89,11 +106,12 @@ function renderPlatforms() {
     input.addEventListener('input', () => {
       const url = check();
       panel.platformDrafts[platform.id] = input.value;
-      const next = { ...(content().deliveryPlatforms ?? {}) };
-      if (url) next[platform.id] = url;
-      else delete next[platform.id];
-      if (Object.keys(next).length) content().deliveryPlatforms = next;
-      else delete content().deliveryPlatforms;
+      const latestEntry = readDeliveryPlatformEntry(content().deliveryPlatforms?.[platform.id]);
+      writeDeliveryPlatformEntry(content(), platform.id, {
+        url,
+        enabled: latestEntry.enabled,
+        preferredForCheckout: latestEntry.preferredForCheckout
+      });
       panel.onChange();
     });
     return el('div', { className: 'form-group delivery-field' }, [
@@ -250,14 +268,57 @@ function renderCouriers() {
 
 function render() {
   if (!panel.container || !content()) return;
-  panel.container.replaceChildren(renderPlatforms(), renderFeeAndPayment(), renderCouriers());
+  if (panel.externalIntegrationsContainer) {
+    panel.container.replaceChildren(renderPlatforms(), renderFeeAndPayment(), renderCouriers());
+    mountIntegrationsPanel({
+      container: panel.externalIntegrationsContainer,
+      getContent: panel.getContent,
+      onChange: panel.onChange,
+      getSiteId: panel.getSiteId,
+      apiFetch: panel.apiFetch,
+      platformIdPrefix: 'integrations-platform',
+      doc: panel.doc
+    });
+    return;
+  }
+  if (!panel.integrationsHost) {
+    panel.integrationsHost = el('div', { id: 'delivery-integrations-host', className: 'delivery-integrations-host' });
+  }
+  panel.container.replaceChildren(panel.integrationsHost, renderFeeAndPayment(), renderCouriers());
+  mountIntegrationsPanel({
+    container: panel.integrationsHost,
+    getContent: panel.getContent,
+    onChange: panel.onChange,
+    getSiteId: panel.getSiteId,
+    apiFetch: panel.apiFetch,
+    doc: panel.doc
+  });
 }
 
-/** Liga a seção Delivery ao rascunho aberto no editor. */
-export function mountDeliveryPanel({ getContent, onChange, doc = globalThis.document } = {}) {
+/** Liga a seção Delivery ao rascunho aberto no editor (e monta integrações/importador assistido). */
+export function mountDeliveryPanel({
+  getContent,
+  onChange,
+  getSiteId,
+  apiFetch,
+  doc = globalThis.document
+} = {}) {
   const container = doc?.getElementById('delivery-panel');
   if (!container) return;
-  Object.assign(panel, { getContent: getContent ?? (() => null), onChange: onChange ?? (() => {}), container, doc, platformDrafts: {}, areaDraft: null });
+  const externalIntegrationsContainer = doc?.getElementById('integrations-panel') ?? null;
+  const changedContainer = panel.container !== container;
+  Object.assign(panel, {
+    getContent: getContent ?? (() => null),
+    onChange: onChange ?? (() => {}),
+    getSiteId: typeof getSiteId === 'function' ? getSiteId : () => null,
+    apiFetch: typeof apiFetch === 'function' ? apiFetch : null,
+    container,
+    externalIntegrationsContainer,
+    doc,
+    platformDrafts: {},
+    areaDraft: null,
+    ...(changedContainer ? { integrationsHost: null } : {})
+  });
   const couriers = Array.isArray(panel.getContent()?.deliveryCouriers) ? panel.getContent().deliveryCouriers : [];
   panel.rows = couriers.map((courier) => ({ id: courier.id, name: courier.name ?? '', whatsapp: courier.whatsapp ?? '' }));
   render();

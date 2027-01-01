@@ -4,6 +4,8 @@
  * CSP: sem innerHTML, sem estilos inline e sem scripts inline.
  */
 
+import { checkoutEnabledPlatforms } from './delivery.mjs';
+
 export const SELECTION_STORAGE_PREFIX = 'vitrine-selecao:';
 export const SELECTION_ADDED_MESSAGE = 'Adicionado à sua seleção';
 
@@ -400,16 +402,39 @@ export function createSelectionDrawer({
 
       foot.appendChild(renderSummary(renderer.getSelectionSummary()));
       const actions = el(doc, 'div', 'selection-drawer-actions');
+      const partners = checkoutEnabledPlatforms(renderer.menu);
       const next = el(doc, 'button', 'whatsapp-order-button selection-drawer-continue',
-        cartMode && renderer.stage === 1 ? (renderer.hasAnyOrderFields() ? 'Preencher dados' : 'Revisar pedido') : 'Continuar');
+        partners.length
+          ? 'Continuar pelo WhatsApp'
+          : cartMode && renderer.stage === 1 ? (renderer.hasAnyOrderFields() ? 'Preencher dados' : 'Revisar pedido') : 'Continuar');
       next.type = 'button';
       next.dataset.focusKey = 'continue';
       next.addEventListener('click', continueToStage);
+      actions.appendChild(next);
+      for (const platform of partners) {
+        const label = platform.id === 'food99' ? 'Finalizar pela 99Food' : `Finalizar pelo ${platform.label}`;
+        const partnerBtn = el(doc, 'button',
+          platform.preferredForCheckout ? 'sf-secondary-button sf-partner-btn is-preferred' : 'sf-secondary-button sf-partner-btn',
+          label);
+        partnerBtn.type = 'button';
+        partnerBtn.dataset.focusKey = `partner:${platform.id}`;
+        partnerBtn.dataset.partnerCheckout = platform.id;
+        if (platform.preferredForCheckout) {
+          partnerBtn.setAttribute('aria-label', `${label} (opção preferida)`);
+          partnerBtn.appendChild(el(doc, 'span', 'sf-partner-badge', 'Preferido'));
+        }
+        partnerBtn.addEventListener('click', () => {
+          restoreFocusOnClose = false;
+          close();
+          renderer.openPartnerCheckout?.(platform.id, { fromStage: renderer.stage });
+        });
+        actions.appendChild(partnerBtn);
+      }
       const keep = el(doc, 'button', 'sf-secondary-button selection-drawer-keep', 'Continuar escolhendo');
       keep.type = 'button';
       keep.dataset.focusKey = 'keep';
       keep.addEventListener('click', () => close());
-      actions.append(next, keep);
+      actions.appendChild(keep);
       foot.appendChild(actions);
     }
 

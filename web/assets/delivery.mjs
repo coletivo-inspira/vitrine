@@ -50,20 +50,74 @@ export function normalizeDeliveryPlatformUrl(platformId, value) {
   return url.href;
 }
 
+/** Normaliza entrada de plataforma (string HTTPS legada ou objeto de redirecionamento assistido). */
+export function normalizeDeliveryPlatformEntry(platformId, raw) {
+  const platform = platformById(platformId);
+  if (!platform) return null;
+  if (typeof raw === 'string') {
+    const storeUrl = normalizeDeliveryPlatformUrl(platformId, raw);
+    return storeUrl ? { storeUrl, enabled: false, checkoutMode: 'assisted_handoff', preferredForCheckout: false } : null;
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const storeUrl = normalizeDeliveryPlatformUrl(platformId, raw.storeUrl);
+  if (!storeUrl) return null;
+  if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') return null;
+  if (raw.preferredForCheckout !== undefined && typeof raw.preferredForCheckout !== 'boolean') return null;
+  const rawMode = raw.checkoutMode;
+  if (rawMode !== undefined && rawMode !== null && rawMode !== '' && rawMode !== 'assisted_handoff') return null;
+  return {
+    storeUrl,
+    enabled: raw.enabled === true,
+    checkoutMode: 'assisted_handoff',
+    preferredForCheckout: raw.preferredForCheckout === true
+  };
+}
+
 /** Links válidos da vitrine, na ordem de `DELIVERY_PLATFORMS`: `[{ id, label, url }]`. */
 export function deliveryPlatformLinks(content) {
   const source = content?.deliveryPlatforms;
   if (!source || typeof source !== 'object' || Array.isArray(source)) return [];
   return DELIVERY_PLATFORMS.flatMap((platform) => {
-    const url = normalizeDeliveryPlatformUrl(platform.id, source[platform.id]);
-    return url ? [{ id: platform.id, label: platform.label, url }] : [];
+    const entry = normalizeDeliveryPlatformEntry(platform.id, source[platform.id]);
+    return entry ? [{ id: platform.id, label: platform.label, url: entry.storeUrl }] : [];
   });
 }
 
-/** Projeção pública: `{ deliveryPlatforms }` só com links válidos, ou `{}`. */
+/** Plataformas com redirecionamento habilitado no avanço da seleção. */
+export function checkoutEnabledPlatforms(content) {
+  const source = content?.deliveryPlatforms;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return [];
+  return DELIVERY_PLATFORMS.flatMap((platform) => {
+    const entry = normalizeDeliveryPlatformEntry(platform.id, source[platform.id]);
+    if (!entry || entry.enabled !== true) return [];
+    return [{
+      id: platform.id,
+      label: platform.label,
+      storeUrl: entry.storeUrl,
+      checkoutMode: entry.checkoutMode,
+      preferredForCheckout: entry.preferredForCheckout
+    }];
+  });
+}
+
+/** Projeção pública: string pura quando desabilitado/legado, objeto quando `enabled === true` (sem `provider`). */
 export function projectPublicDeliveryPlatforms(content) {
-  const links = deliveryPlatformLinks(content);
-  return links.length ? { deliveryPlatforms: Object.fromEntries(links.map((link) => [link.id, link.url])) } : {};
+  const source = content?.deliveryPlatforms;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return {};
+  const projected = {};
+  for (const platform of DELIVERY_PLATFORMS) {
+    const entry = normalizeDeliveryPlatformEntry(platform.id, source[platform.id]);
+    if (!entry) continue;
+    projected[platform.id] = entry.enabled === true
+      ? {
+          storeUrl: entry.storeUrl,
+          enabled: true,
+          checkoutMode: 'assisted_handoff',
+          ...(entry.preferredForCheckout ? { preferredForCheckout: true } : {})
+        }
+      : entry.storeUrl;
+  }
+  return Object.keys(projected).length ? { deliveryPlatforms: projected } : {};
 }
 
 /** Cidade das entregas (`{ city, uf }`), usada para orientar a busca do endereço com mapa. */
@@ -111,9 +165,52 @@ export function deliveryDraftErrors(content) {
     } else {
       for (const key of Object.keys(platforms)) {
         const platform = platformById(key);
+        const raw = platforms[key];
         if (!platform) {
           errors.push({ field: `deliveryPlatforms.${key}`, code: 'INVALID_DELIVERY_PLATFORM', message: `Plataforma de delivery desconhecida: ${key}.` });
-        } else if (present(platforms[key]) && !normalizeDeliveryPlatformUrl(key, platforms[key])) {
+        } else if (typeof raw === 'string') {
+          if (present(raw) && !normalizeDeliveryPlatformUrl(key, raw)) {
+            errors.push({
+              field: `deliveryPlatforms.${key}`,
+              code: 'INVALID_DELIVERY_PLATFORM',
+              message: `Use o link da sua loja no ${platform.label}, que começa com https:// e é do domínio ${platform.domain}.`
+            });
+          }
+        } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') {
+            errors.push({ field: `deliveryPlatforms.${key}.enabled`, code: 'INVALID_DELIVERY_PLATFORM', message: `A opção de redirecionamento do ${platform.label} precisa ser verdadeira ou falsa.` });
+          }
+          if (raw.preferredForCheckout !== undefined && typeof raw.preferredForCheckout !== 'boolean') {
+            errors.push({ field: `deliveryPlatforms.${key}.preferredForCheckout`, code: 'INVALID_DELIVERY_PLATFORM', message: `A preferência do ${platform.label} precisa ser verdadeira ou falsa.` });
+          }
+          if (raw.checkoutMode === 'direct_cart') {
+            errors.push({
+              field: `deliveryPlatforms.${key}.checkoutMode`,
+              code: 'INVALID_DELIVERY_PLATFORM',
+              message: `O ${platform.label} não preenche o carrinho por link; use assisted_handoff.`
+            });
+          } else if (raw.checkoutMode !== undefined && raw.checkoutMode !== null && raw.checkoutMode !== '' && raw.checkoutMode !== 'assisted_handoff') {
+            errors.push({
+              field: `deliveryPlatforms.${key}.checkoutMode`,
+              code: 'INVALID_DELIVERY_PLATFORM',
+              message: `Modo de avanço inválido para ${platform.label}. Use assisted_handoff.`
+            });
+          }
+          const hasUrl = present(raw.storeUrl);
+          if (hasUrl && !normalizeDeliveryPlatformUrl(key, raw.storeUrl)) {
+            errors.push({
+              field: `deliveryPlatforms.${key}`,
+              code: 'INVALID_DELIVERY_PLATFORM',
+              message: `Use o link da sua loja no ${platform.label}, que começa com https:// e é do domínio ${platform.domain}.`
+            });
+          } else if (!hasUrl && raw.enabled === true) {
+            errors.push({
+              field: `deliveryPlatforms.${key}`,
+              code: 'INVALID_DELIVERY_PLATFORM',
+              message: `Informe o link https:// da sua loja no ${platform.label} (${platform.domain}) antes de ativar o redirecionamento.`
+            });
+          }
+        } else if (present(raw)) {
           errors.push({
             field: `deliveryPlatforms.${key}`,
             code: 'INVALID_DELIVERY_PLATFORM',

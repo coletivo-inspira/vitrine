@@ -33,7 +33,8 @@ import {
 } from './item-availability.mjs';
 import { PAYMENT_LINK_ICON_PATH, PAYMENT_LINK_NOTICE, publicPaymentLink } from './payment-link.mjs';
 import { storefrontPaletteOf } from './storefront-palettes.mjs';
-import { PAYMENT_METHODS, deliveryFeeFor, deliveryPlatformLinks, deliverySearchArea, describePayment } from './delivery.mjs';
+import { PAYMENT_METHODS, checkoutEnabledPlatforms, deliveryFeeFor, deliveryPlatformLinks, deliverySearchArea, describePayment } from './delivery.mjs';
+import { buildPartnerCheckoutPlan } from './checkout-bridge.mjs';
 import { renderAddressMap } from './address-map.mjs';
 import { showItemConfiguration } from './item-configuration.mjs';
 import { mapsPointLink } from './geo.mjs';
@@ -133,6 +134,9 @@ export class StorefrontRenderer {
     this.bidderProfile = { name: '', whatsapp: '' };
     this.bidDialog = null;
     this.validationMessage = '';
+    this.activePartnerCheckout = null;
+    this.partnerReturnStage = 1;
+    this.partnerOpenerId = '';
     this.idPrefix = this.options.isPreview ? 'preview-sf' : 'public-sf';
     if (this.options.isPublicPage && typeof this.options.likes?.subscribe === 'function') {
       this.options.likes.subscribe((itemId, message) => this.syncLikeButtons(itemId, message));
@@ -693,6 +697,7 @@ export class StorefrontRenderer {
 
   goToStage(nextStage) {
     this.validationMessage = '';
+    this.activePartnerCheckout = null;
     this.stage = nextStage;
     if (typeof this.options.onUpdate === 'function') {
       this.options.onUpdate(this);
@@ -765,17 +770,28 @@ export class StorefrontRenderer {
     const wrap = document.createElement('div');
     wrap.className = 'storefront-render-wrap';
 
-    const focusItem = this.getFocusItem();
-    if (!(this.stage === 1 && (focusItem || this.usesCartFlow()))) this.renderStepper(wrap);
+    if (
+      this.activePartnerCheckout &&
+      (this.getCartCount() === 0 || !this.getCheckoutPlatforms().some((entry) => entry.id === this.activePartnerCheckout))
+    ) {
+      this.activePartnerCheckout = null;
+    }
 
-    if (focusItem && this.stage === 1) {
-      this.renderFocusedItem(focusItem, wrap);
-    } else if (this.stage === 1) {
-      this.renderStage1(wrap);
-    } else if (this.stage === 2) {
-      this.renderStage2(wrap);
+    if (this.activePartnerCheckout) {
+      this.renderPartnerCheckout(wrap, this.activePartnerCheckout);
     } else {
-      this.renderStage3(wrap);
+      const focusItem = this.getFocusItem();
+      if (!(this.stage === 1 && (focusItem || this.usesCartFlow()))) this.renderStepper(wrap);
+
+      if (focusItem && this.stage === 1) {
+        this.renderFocusedItem(focusItem, wrap);
+      } else if (this.stage === 1) {
+        this.renderStage1(wrap);
+      } else if (this.stage === 2) {
+        this.renderStage2(wrap);
+      } else {
+        this.renderStage3(wrap);
+      }
     }
 
     this.container.appendChild(wrap);
@@ -3086,6 +3102,7 @@ export class StorefrontRenderer {
     ).replace(/\D/g, '');
     const waHref = `https://wa.me/${rawPhone}?text=${encodeURIComponent(compiledMessage)}`;
 
+    const partners = this.getCheckoutPlatforms();
     const actions = document.createElement('div');
     actions.className = 'sf-stage-actions';
 
@@ -3101,11 +3118,13 @@ export class StorefrontRenderer {
     sendBtn.className = 'whatsapp-order-button';
     sendBtn.textContent =
       (typeof messages.ctaLabel === 'string' && messages.ctaLabel.trim()) ||
-      (catalogType === 'booking'
-        ? 'Confirmar agendamento no WhatsApp'
-        : catalogType === 'quote'
-          ? 'Solicitar orçamento no WhatsApp'
-          : 'Enviar pedido no WhatsApp');
+      (partners.length
+        ? 'Continuar pelo WhatsApp'
+        : catalogType === 'booking'
+          ? 'Confirmar agendamento no WhatsApp'
+          : catalogType === 'quote'
+            ? 'Solicitar orçamento no WhatsApp'
+            : 'Enviar pedido no WhatsApp');
     sendBtn.href = waHref;
     sendBtn.target = '_blank';
     sendBtn.rel = 'noopener noreferrer';
@@ -3123,6 +3142,300 @@ export class StorefrontRenderer {
     actions.appendChild(sendBtn);
     card.appendChild(actions);
 
+    if (partners.length > 0) {
+      const partnerBox = document.createElement('div');
+      partnerBox.className = 'sf-partner-actions';
+      partnerBox.setAttribute('role', 'group');
+      partnerBox.setAttribute('aria-label', 'Finalizar em app parceiro');
+      for (const platform of partners) {
+        const label = platform.id === 'food99' ? 'Finalizar pela 99Food' : `Finalizar pelo ${platform.label}`;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = platform.preferredForCheckout
+          ? 'sf-secondary-button sf-partner-btn is-preferred'
+          : 'sf-secondary-button sf-partner-btn';
+        btn.dataset.partnerCheckout = platform.id;
+        btn.textContent = label;
+        if (platform.preferredForCheckout) {
+          btn.setAttribute('aria-label', `${label} (opção preferida)`);
+          const badge = document.createElement('span');
+          badge.className = 'sf-partner-badge';
+          badge.textContent = 'Preferido';
+          btn.appendChild(badge);
+        }
+        btn.addEventListener('click', () => this.openPartnerCheckout(platform.id, { fromStage: 3 }));
+        partnerBox.appendChild(btn);
+      }
+      card.appendChild(partnerBox);
+    }
+
+    parent.appendChild(card);
+  }
+
+  getCheckoutPlatforms() {
+    return checkoutEnabledPlatforms(this.menu);
+  }
+
+  recordPartnerMetric(platformId) {
+    const eventType =
+      platformId === 'ifood'
+        ? 'integration_checkout_ifood'
+        : platformId === 'food99'
+          ? 'integration_checkout_food99'
+          : '';
+    if (!eventType) return;
+    if (typeof this.options.recordMetric === 'function') {
+      this.options.recordMetric(eventType);
+    } else if (!this.options.isPreview && typeof globalThis.recordStorefrontEvent === 'function') {
+      globalThis.recordStorefrontEvent(eventType);
+    }
+  }
+
+  getPartnerCheckoutItems() {
+    const resolvedComponents = this.getResolvedComponents();
+    const catalogType = this.getCatalogType();
+    return this.getSelectedEntries().map(({ item, qty, priceMode }) => {
+      let choiceLabel = '';
+      let lineTotal = '';
+      if (priceMode === 'offer') {
+        choiceLabel = `Lance: ${this.formatPrice(this.offers.get(item.id) || item.priceCents || 0)}`;
+      } else if (priceMode === 'donation') {
+        choiceLabel = 'Doação';
+      } else if (priceMode === 'quota') {
+        choiceLabel = 'Reserva de cota';
+        lineTotal = this.formatPrice((item.priceCents || 0) * qty);
+      } else if (priceMode === 'trade') {
+        const proposal = (this.tradeProposals.get(item.id) || '').trim();
+        choiceLabel = proposal ? `Troca: ${proposal}` : 'Troca';
+      } else {
+        choiceLabel = this.getItemChoiceLabel(item);
+        const hasPrice = Number.isInteger(item.priceCents) && item.priceCents > 0;
+        if (resolvedComponents.price && (catalogType !== 'quote' || hasPrice)) {
+          lineTotal = this.formatPrice(this.getUnitPrice(item) * qty);
+        }
+      }
+      return {
+        id: item.id,
+        name: item.name || 'Item',
+        quantity: qty,
+        choiceLabel,
+        lineTotal,
+        externalBridge: item.externalBridge
+      };
+    });
+  }
+
+  getPartnerCheckoutPlan(platformId) {
+    const platform = this.getCheckoutPlatforms().find((entry) => entry.id === platformId);
+    if (!platform) return null;
+    return buildPartnerCheckoutPlan({
+      platform,
+      items: this.getPartnerCheckoutItems(),
+      totalCents: this.getCartTotal(),
+      formatPrice: (cents) => this.formatPrice(cents),
+      businessName: this.menu?.businessName || this.menu?.name || '',
+      registry: this.options.checkoutRegistry
+    });
+  }
+
+  openPartnerCheckout(platformId, { record = true, fromStage } = {}) {
+    if (this.getCartCount() === 0) return false;
+    if (!this.getCheckoutPlatforms().some((entry) => entry.id === platformId)) return false;
+    if (record) this.recordPartnerMetric(platformId);
+    this.partnerReturnStage = Number.isInteger(fromStage) ? fromStage : this.stage;
+    this.activePartnerCheckout = platformId;
+    this.partnerOpenerId = platformId;
+    this.render();
+    this.container?.querySelector?.('.sf-handoff-title')?.focus?.();
+    return true;
+  }
+
+  closePartnerCheckout() {
+    const openerId = this.partnerOpenerId;
+    this.activePartnerCheckout = null;
+    this.stage = this.partnerReturnStage || (this.hasAnyOrderFields() ? 3 : 1);
+    this.render();
+    const target =
+      (openerId && this.container?.querySelector?.(`[data-partner-checkout="${openerId}"]`)) ||
+      this.container?.querySelector?.('.sf-stage-title') ||
+      this.container?.querySelector?.('.menu-category-title');
+    if (target) {
+      if (!target.hasAttribute?.('tabindex') && target.tagName !== 'BUTTON' && target.tagName !== 'A') {
+        target.setAttribute?.('tabindex', '-1');
+      }
+      target.focus?.();
+    }
+  }
+
+  renderPartnerCheckout(parent, platformId) {
+    const plan = this.getPartnerCheckoutPlan(platformId);
+    if (!plan) return;
+    const placeText = platformId === 'food99' ? 'na 99Food' : `no ${plan.label}`;
+    const titleId = `${this.idPrefix}-handoff-title`;
+    const card = document.createElement('section');
+    card.className = 'sf-stage-card sf-handoff-panel';
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-labelledby', titleId);
+    card.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.closePartnerCheckout();
+      }
+    });
+
+    const heading = document.createElement('h2');
+    heading.id = titleId;
+    heading.className = 'sf-stage-title sf-handoff-title';
+    heading.setAttribute('tabindex', '-1');
+    heading.textContent = plan.mode === 'direct_url'
+      ? `Abrir item ${placeText}`
+      : `Finalizar pedido ${placeText}`;
+    card.appendChild(heading);
+
+    if (plan.notice) {
+      const notice = document.createElement('p');
+      notice.className = 'sf-validation-msg sf-handoff-notice';
+      notice.setAttribute('role', 'status');
+      notice.textContent = plan.notice;
+      card.appendChild(notice);
+    }
+
+    const list = document.createElement('ul');
+    list.className = 'sf-handoff-list';
+    list.setAttribute('aria-label', 'Itens selecionados para o app parceiro');
+    for (const item of plan.items) {
+      const li = document.createElement('li');
+      li.className = 'sf-handoff-item';
+      const info = document.createElement('div');
+      info.className = 'sf-handoff-item-info';
+      const title = document.createElement('span');
+      title.className = 'review-item-title-qty';
+      title.textContent = `${item.quantity}x ${item.name}`;
+      info.appendChild(title);
+      if (item.choiceLabel) {
+        const opt = document.createElement('span');
+        opt.className = 'sf-handoff-item-choice';
+        opt.textContent = item.choiceLabel;
+        info.appendChild(opt);
+      }
+      li.appendChild(info);
+      if (item.lineTotal) {
+        const price = document.createElement('span');
+        price.className = 'review-item-price';
+        price.textContent = item.lineTotal;
+        li.appendChild(price);
+      }
+      if (item.itemUrl && item.itemUrl.startsWith('https://')) {
+        const itemLink = document.createElement('a');
+        itemLink.className = 'sf-handoff-item-link';
+        itemLink.href = item.itemUrl;
+        itemLink.target = '_blank';
+        itemLink.rel = 'noopener noreferrer';
+        itemLink.textContent = `Abrir ${placeText}`;
+        itemLink.setAttribute('aria-label', `Abrir ${item.name} ${placeText} (abre em nova aba)`);
+        li.appendChild(itemLink);
+      }
+      list.appendChild(li);
+    }
+    card.appendChild(list);
+
+    const totalCents = this.getCartTotal();
+    if (totalCents > 0 && this.getResolvedComponents().price) {
+      const totalDiv = document.createElement('div');
+      totalDiv.className = 'review-total-divider';
+      const totalLabel = document.createElement('strong');
+      totalLabel.textContent = 'Total estimado na vitrine';
+      const totalVal = document.createElement('span');
+      totalVal.className = 'review-total-val';
+      totalVal.textContent = this.formatPrice(totalCents);
+      totalDiv.append(totalLabel, totalVal);
+      card.appendChild(totalDiv);
+    }
+
+    const statusEl = document.createElement('p');
+    statusEl.className = 'sf-handoff-status';
+    statusEl.setAttribute('role', 'status');
+    statusEl.hidden = true;
+
+    const fallbackWrap = document.createElement('div');
+    fallbackWrap.className = 'sf-handoff-fallback';
+    fallbackWrap.hidden = true;
+    const textId = `${this.idPrefix}-handoff-copy`;
+    const fallbackLabel = document.createElement('label');
+    fallbackLabel.className = 'sf-field-label';
+    fallbackLabel.setAttribute('for', textId);
+    fallbackLabel.textContent = 'Copie manualmente a lista abaixo:';
+    const textarea = document.createElement('textarea');
+    textarea.id = textId;
+    textarea.className = 'sf-textarea sf-handoff-textarea';
+    textarea.readOnly = true;
+    textarea.rows = Math.min(8, Math.max(3, plan.items.length + 2));
+    textarea.value = plan.copyText;
+    fallbackWrap.append(fallbackLabel, textarea);
+
+    const actions = document.createElement('div');
+    actions.className = 'sf-stage-actions sf-handoff-actions';
+
+    if (plan.primaryUrl && plan.primaryUrl.startsWith('https://')) {
+      const openLink = document.createElement('a');
+      openLink.className = 'whatsapp-order-button sf-handoff-primary';
+      openLink.href = plan.primaryUrl;
+      openLink.target = '_blank';
+      openLink.rel = 'noopener noreferrer';
+      openLink.textContent = plan.mode === 'direct_url'
+        ? `Abrir este item ${placeText}`
+        : `Abrir loja ${placeText}`;
+      actions.appendChild(openLink);
+    }
+
+    if (plan.fallbackUrl && plan.fallbackUrl.startsWith('https://') && plan.fallbackUrl !== plan.primaryUrl) {
+      const fallbackLink = document.createElement('a');
+      fallbackLink.className = 'sf-secondary-button sf-handoff-store-link';
+      fallbackLink.href = plan.fallbackUrl;
+      fallbackLink.target = '_blank';
+      fallbackLink.rel = 'noopener noreferrer';
+      fallbackLink.textContent = `Abrir loja ${placeText} (se o app não abrir)`;
+      actions.appendChild(fallbackLink);
+    }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'sf-secondary-button sf-handoff-copy';
+    copyBtn.textContent = 'Copiar lista do pedido';
+    copyBtn.addEventListener('click', async () => {
+      const writeText = globalThis.navigator?.clipboard?.writeText;
+      let copied = false;
+      if (typeof writeText === 'function') {
+        try {
+          await writeText.call(globalThis.navigator.clipboard, plan.copyText);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+      }
+      if (copied) {
+        statusEl.textContent = 'Lista do pedido copiada. Cole ou consulte ao adicionar os itens no app.';
+        statusEl.hidden = false;
+        fallbackWrap.hidden = true;
+      } else {
+        statusEl.textContent = 'Não foi possível copiar automaticamente. Selecione e copie a lista abaixo.';
+        statusEl.hidden = false;
+        fallbackWrap.hidden = false;
+        textarea.value = plan.copyText;
+        textarea.focus?.();
+        textarea.select?.();
+      }
+    });
+    actions.appendChild(copyBtn);
+
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'sf-secondary-button sf-handoff-back';
+    backBtn.textContent = 'Voltar para sua seleção';
+    backBtn.addEventListener('click', () => this.closePartnerCheckout());
+    actions.appendChild(backBtn);
+
+    card.append(actions, statusEl, fallbackWrap);
     parent.appendChild(card);
   }
 }
