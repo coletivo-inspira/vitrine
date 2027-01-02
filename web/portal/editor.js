@@ -11,6 +11,7 @@ import { confirmDomainDisconnect } from './site-lifecycle.js';
 import {
   bindMenu,
   closeDialog,
+  closeOpenMenu,
   copyToClipboard,
   extractSiteCardSummary,
   openDialog,
@@ -20,6 +21,19 @@ import {
   updateSiteSummary,
   vitrineHash
 } from './portal.js';
+import {
+  DEFAULT_CATALOG_FILTERS,
+  applyBulkDelete,
+  applyBulkMoveCategory,
+  applyBulkVisibility,
+  applyCategoryVisibility,
+  computeRangeSelection,
+  createBulkActionBar,
+  createCatalogFilterToolbar,
+  createCategoryActionsMenu,
+  filterCatalogCategories,
+  hasActiveCatalogFilters
+} from './catalog-bulk-controls.mjs';
 import { mountTeamPanel } from './team-panel.mjs';
 import { attachWhatsappMask, extractPhoneDigits, formatWhatsappBR } from './phone-mask.mjs';
 import { StorefrontRenderer, slugifyCategoryId } from '../assets/storefront-renderer.mjs';
@@ -121,6 +135,10 @@ function canManageSite(site) {
 let selectedCategoryForItems = null;
 let activePreviewRenderer = null;
 let activeEditingItemId = null;
+let catalogSelectionMode = false;
+let selectedItemIds = new Set();
+let lastSelectedItemId = null;
+let catalogFilters = { ...DEFAULT_CATALOG_FILTERS };
 
 // DOM Elements
 const editorSiteSlug = globalThis.document?.getElementById('editor-site-slug');
@@ -439,6 +457,10 @@ export async function loadEditor(site, isOnline) {
   selectedCategoryForItems = null;
   activePreviewRenderer = null;
   activeEditingItemId = null;
+  catalogSelectionMode = false;
+  selectedItemIds = new Set();
+  lastSelectedItemId = null;
+  catalogFilters = { ...DEFAULT_CATALOG_FILTERS };
 
   if (team) {
     team.open = false;
@@ -1604,7 +1626,40 @@ function categoryPhoto(category) {
   return wrapper;
 }
 
+function isCatalogDragDisabled() {
+  return catalogSelectionMode || hasActiveCatalogFilters(catalogFilters);
+}
+
+function commitCatalogBatchMutation(mutator, buildMessage) {
+  if (!currentDraft?.content?.categories) return;
+  const previousCategories = structuredClone(currentDraft.content.categories);
+  const result = mutator(currentDraft.content.categories);
+  const count = result?.changedCount ?? result?.movedCount ?? result?.deletedCount ?? 0;
+  if (!count) {
+    const emptyMsg = buildMessage(result);
+    if (emptyMsg) showFeedback(emptyMsg, 'info');
+    return;
+  }
+  renderItems();
+  updateDraftAndPreview();
+  const message = buildMessage(result);
+  if (message) {
+    showFeedback(message, 'success', {
+      actionLabel: 'Desfazer',
+      onAction: () => {
+        if (!currentDraft?.content) return;
+        currentDraft.content.categories = previousCategories;
+        activeEditingItemId = null;
+        renderItems();
+        updateDraftAndPreview();
+        showFeedback('Alteração desfeita.', 'info');
+      }
+    });
+  }
+}
+
 function moveByDrag(category, item, target, after) {
+  if (isCatalogDragDisabled()) return;
   const categories = currentDraft.content.categories;
   const destination = categories[Number(target.closest('.category-block').dataset.index)];
   if (!destination?.name?.trim()) return;
@@ -1654,13 +1709,19 @@ function categoryIconButton(iconHref, ariaLabel, onClick, extraClass = '') {
   return button;
 }
 
-function createCategorySection(category, catIndex, total) {
+function createCategorySection(category, catIndex, total, { dragDisabled = false, visibleItemCount = null, hasFilters = false } = {}) {
   const section = document.createElement('div');
   section.className = 'category-block items-section-header';
   section.dataset.index = String(catIndex);
   const displayName = category.name || "sem nome";
   section.dataset.label = displayName;
-  section.append(sortHandle(itemsContainer, section, "categoria " + displayName, (target, after) => moveByDrag(category, null, target, after)));
+  const grip = sortHandle(itemsContainer, section, "categoria " + displayName, (target, after) => moveByDrag(category, null, target, after));
+  if (dragDisabled) {
+    grip.disabled = true;
+    grip.classList.add('is-disabled');
+    grip.title = 'Ordenação pausada enquanto filtros ou seleção estão ativos';
+  }
+  section.append(grip);
 
   const labelGroup = document.createElement('div');
   labelGroup.className = 'form-group';
@@ -1681,15 +1742,21 @@ function createCategorySection(category, catIndex, total) {
   });
   titleInput.addEventListener('input', () => {
     category.name = titleInput.value;
-    const option = itemsContainer.querySelector('.category-jump')?.options[catIndex + 1];
-    if (option) option.text = category.name || 'Categoria ' + (catIndex + 1);
+    const jumpOption = itemsContainer.querySelector(`.category-jump option[value="${category.id}"]`);
+    if (jumpOption) jumpOption.text = category.name || 'Categoria ' + (catIndex + 1);
     updateDraftAndPreview();
   });
 
   const count = document.createElement('span');
   count.className = 'form-help items-section-count';
   const itemLen = Array.isArray(category.items) ? category.items.length : 0;
-  count.textContent = itemLen === 1 ? '1 item' : `${itemLen} itens`;
+  const formatCount = () => {
+    if (hasFilters && visibleItemCount !== null && visibleItemCount !== itemLen) {
+      return `Exibindo ${visibleItemCount} de ${itemLen} ${itemLen === 1 ? 'item' : 'itens'}`;
+    }
+    return itemLen === 1 ? '1 item' : `${itemLen} itens`;
+  };
+  count.textContent = formatCount();
 
   labelGroup.append(label, titleInput);
 
@@ -1705,23 +1772,57 @@ function createCategorySection(category, catIndex, total) {
     controls.appendChild(quickToggleButton(category, 'category'));
   }
   const moveUpBtn = categoryIconButton('#icon-up', `Mover categoria ${displayName} para cima`, () => moveCategory(catIndex, -1));
-  moveUpBtn.disabled = catIndex === 0;
+  moveUpBtn.disabled = catIndex === 0 || dragDisabled;
   const moveDownBtn = categoryIconButton('#icon-down', `Mover categoria ${displayName} para baixo`, () => moveCategory(catIndex, 1));
-  moveDownBtn.disabled = catIndex === total - 1;
-  const deleteCatBtn = categoryIconButton('#icon-trash', `Excluir categoria ${displayName}`, () => {
-    if (category.items && category.items.length > 0) {
-      confirmDestructiveAction({
-        title: 'Excluir categoria',
-        message: `Deseja excluir a categoria "${category.name || 'sem nome'}" e seus ${category.items.length} itens?`,
-        triggerEl: deleteCatBtn,
-        onConfirm: () => deleteCategory(catIndex)
-      });
-      return;
+  moveDownBtn.disabled = catIndex === total - 1 || dragDisabled;
+
+  const categoryMenu = createCategoryActionsMenu({
+    category,
+    hasItems: itemLen > 0,
+    bindMenu,
+    onShowAll: () => {
+      commitCatalogBatchMutation(
+        () => applyCategoryVisibility(category, 'visible'),
+        ({ changedCount }) =>
+          changedCount
+            ? `${changedCount} ${changedCount === 1 ? 'item ficou visível' : 'itens ficaram visíveis'} em "${category.name || 'sem nome'}".`
+            : 'Todos os itens desta categoria já estão visíveis.'
+      );
+    },
+    onHideAll: () => {
+      commitCatalogBatchMutation(
+        () => applyCategoryVisibility(category, 'hidden'),
+        ({ changedCount }) =>
+          changedCount
+            ? `${changedCount} ${changedCount === 1 ? 'item foi ocultado' : 'itens foram ocultados'} em "${category.name || 'sem nome'}".`
+            : 'Todos os itens desta categoria já estão ocultos.'
+      );
+    },
+    onSelectCategory: () => {
+      const ids = (category.items || []).map((item) => item.id);
+      if (ids.length === 0) return;
+      catalogSelectionMode = true;
+      activeEditingItemId = null;
+      ids.forEach((id) => selectedItemIds.add(id));
+      lastSelectedItemId = ids[ids.length - 1];
+      renderItems();
+    },
+    onDuplicate: () => duplicateCategory(catIndex),
+    onDelete: (triggerBtn) => {
+      if (category.items && category.items.length > 0) {
+        confirmDestructiveAction({
+          title: 'Excluir categoria',
+          message: `Deseja excluir a categoria "${category.name || 'sem nome'}" e seus ${category.items.length} itens?`,
+          triggerEl: triggerBtn || categoryMenu.trigger,
+          onConfirm: () => deleteCategory(catIndex)
+        });
+        return;
+      }
+      deleteCategory(catIndex);
     }
-    deleteCategory(catIndex);
-  }, 'trash-color-btn');
-  const copyButton = categoryIconButton('#icon-copy', `Copiar categoria ${displayName}`, () => duplicateCategory(catIndex));
-  controls.append(moveUpBtn, moveDownBtn, copyButton, deleteCatBtn);
+  });
+
+  controls.append(moveUpBtn, moveDownBtn, categoryMenu.anchor);
   const photo = currentIsOnline && ['owner', 'admin', 'editor'].includes(currentSite.role) ? categoryPhoto(category) : null;
   if (photo) section.append(photo);
   section.append(labelGroup, controls, count);
@@ -1730,18 +1831,17 @@ function createCategorySection(category, catIndex, total) {
     section.dataset.label = titleInput.value || 'Sem nome';
     controls.classList.toggle('awaiting-name', !named);
     if (photo) photo.hidden = !named;
-    count.textContent = named ? (itemLen === 1 ? '1 item' : itemLen + ' itens') : 'Digite o nome da categoria para adicionar itens.';
+    count.textContent = named ? formatCount() : 'Digite o nome da categoria para adicionar itens.';
     const name = titleInput.value.trim() || 'sem nome';
     addButton.setAttribute('aria-label', 'Adicionar item em ' + name);
     moveUpBtn.setAttribute('aria-label', 'Mover categoria ' + name + ' para cima');
     moveUpBtn.title = moveUpBtn.getAttribute('aria-label');
     moveDownBtn.setAttribute('aria-label', 'Mover categoria ' + name + ' para baixo');
     moveDownBtn.title = moveDownBtn.getAttribute('aria-label');
-    copyButton.setAttribute('aria-label', 'Copiar categoria ' + name);
-    copyButton.title = copyButton.getAttribute('aria-label');
-    deleteCatBtn.setAttribute('aria-label', 'Excluir categoria ' + name);
-    deleteCatBtn.title = deleteCatBtn.getAttribute('aria-label');
-    section.querySelector('.sort-grip').setAttribute('aria-label', 'Arrastar categoria ' + name);
+    categoryMenu.trigger.setAttribute('aria-label', 'Mais ações da categoria ' + name);
+    categoryMenu.trigger.title = 'Mais ações da categoria ' + name;
+    categoryMenu.menu.setAttribute('aria-label', 'Ações da categoria ' + name);
+    grip.setAttribute('aria-label', 'Arrastar categoria ' + name);
   }
   titleInput.addEventListener('input', reveal);
   reveal();
@@ -1750,6 +1850,7 @@ function createCategorySection(category, catIndex, total) {
 
 function renderItems() {
   if (!itemsContainer || !currentDraft) return;
+  closeOpenMenu(false);
   itemsContainer.replaceChildren();
   syncTargetCategory();
 
@@ -1757,6 +1858,16 @@ function renderItems() {
   const comp = currentDraft.content.components || {};
   const isQuote = currentDraft.content.catalogType === 'quote';
   const isBooking = currentDraft.content.catalogType === 'booking';
+
+  // Remove da seleção itens que não existem mais no rascunho.
+  const allItemIds = new Set();
+  categories.forEach((cat) => (cat.items || []).forEach((item) => allItemIds.add(item.id)));
+  for (const id of Array.from(selectedItemIds)) {
+    if (!allItemIds.has(id)) selectedItemIds.delete(id);
+  }
+  if (lastSelectedItemId && !allItemIds.has(lastSelectedItemId)) {
+    lastSelectedItemId = null;
+  }
 
   const toolbarAddMenuWrapper = document.querySelector('.toolbar-menu-wrapper');
   const toolbarAddBtnEl = document.getElementById('toolbar-add-item');
@@ -1779,7 +1890,9 @@ function renderItems() {
     return 'Item à venda';
   };
 
-  const totalItems = categories.reduce((sum, cat) => sum + (cat.items?.length || 0), 0);
+  const { entries, totalItems, visibleItems, hasFilters } = filterCatalogCategories(categories, catalogFilters);
+  const visibleItemIds = entries.flatMap((entry) => entry.items.map(({ item }) => item.id));
+  const dragDisabled = isCatalogDragDisabled();
 
   // Keep catalog navigation independent of the public welcome message.
   const formHeaderCard = document.createElement('div');
@@ -1789,16 +1902,19 @@ function renderItems() {
   formTitle.textContent = isBooking ? 'Serviços' : 'Itens da vitrine';
   const formSubtitle = document.createElement('p');
   formSubtitle.className = 'forms-header-subtitle';
-  formSubtitle.textContent =
-    `${categories.length} ${categories.length === 1 ? 'categoria' : 'categorias'} · ${totalItems} ${totalItems === 1 ? 'item' : 'itens'} na vitrine`;
+  formSubtitle.textContent = hasFilters
+    ? `Exibindo ${visibleItems} de ${totalItems} ${totalItems === 1 ? 'item' : 'itens'} · ${entries.length} ${entries.length === 1 ? 'categoria' : 'categorias'}`
+    : `${categories.length} ${categories.length === 1 ? 'categoria' : 'categorias'} · ${totalItems} ${totalItems === 1 ? 'item' : 'itens'} na vitrine`;
   formHeaderCard.appendChild(formTitle);
   formHeaderCard.appendChild(formSubtitle);
-  if (categories.length > 1) {
+
+  const jumpCategories = hasFilters ? entries.map((entry) => entry.category) : categories;
+  if (jumpCategories.length > 1) {
     const jump = document.createElement('select');
     jump.className = 'select-styled category-jump';
     jump.setAttribute('aria-label', 'Ir para categoria');
     jump.add(new Option('Ir para categoria', ''));
-    categories.forEach((category, index) => {
+    jumpCategories.forEach((category, index) => {
       jump.add(new Option(category.name || 'Categoria ' + (index + 1), category.id));
     });
     jump.addEventListener('change', () => {
@@ -1825,19 +1941,169 @@ function renderItems() {
     return;
   }
 
-  const context = { comp, isQuote, isBooking, getPriceModeLabel };
-  categories.forEach((category, catIndex) => {
-    const section = createCategorySection(category, catIndex, categories.length);
-    itemsContainer.appendChild(section);
-    if (!category.items || category.items.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'empty-msg items-section-empty';
-      empty.textContent = 'Nenhum item nesta categoria.';
-      section.appendChild(empty);
-      return;
-    }
-    category.items.forEach((item, itemIdx) => renderItemCard(category, item, itemIdx, { ...context, section }));
-  });
+  if (totalItems > 0 || hasFilters || catalogSelectionMode) {
+    const filterToolbar = createCatalogFilterToolbar({
+      filters: catalogFilters,
+      selectionMode: catalogSelectionMode,
+      selectedIds: selectedItemIds,
+      visibleItemIds,
+      totalItems,
+      onFilterChange: (key, value) => {
+        catalogFilters = { ...catalogFilters, [key]: value };
+        renderItems();
+      },
+      onClearFilters: () => {
+        catalogFilters = { ...DEFAULT_CATALOG_FILTERS };
+        renderItems();
+      },
+      onToggleSelectionMode: () => {
+        catalogSelectionMode = !catalogSelectionMode;
+        if (!catalogSelectionMode) {
+          selectedItemIds.clear();
+          lastSelectedItemId = null;
+        } else {
+          activeEditingItemId = null;
+        }
+        renderItems();
+      },
+      onSelectAllVisible: () => {
+        visibleItemIds.forEach((id) => selectedItemIds.add(id));
+        if (visibleItemIds.length > 0) lastSelectedItemId = visibleItemIds[visibleItemIds.length - 1];
+        renderItems();
+      },
+      onClearSelection: () => {
+        selectedItemIds.clear();
+        lastSelectedItemId = null;
+        renderItems();
+      }
+    });
+    itemsContainer.appendChild(filterToolbar);
+  }
+
+  if (hasFilters && entries.length === 0) {
+    const emptyFiltered = document.createElement('div');
+    emptyFiltered.className = 'catalog-empty-filtered';
+    const msg = document.createElement('p');
+    msg.className = 'empty-msg';
+    msg.textContent = 'Nenhum item encontrado com os filtros selecionados.';
+    const resetBtn = sectionButton('Limpar filtros', 'Limpar todos os filtros ativos', () => {
+      catalogFilters = { ...DEFAULT_CATALOG_FILTERS };
+      renderItems();
+    });
+    emptyFiltered.append(msg, resetBtn);
+    itemsContainer.appendChild(emptyFiltered);
+  } else {
+    const toggleItemSelection = (itemId, shiftKey = false) => {
+      if (shiftKey && lastSelectedItemId) {
+        const rangeIds = computeRangeSelection(visibleItemIds, lastSelectedItemId, itemId);
+        const shouldSelect = !selectedItemIds.has(itemId);
+        rangeIds.forEach((id) => {
+          if (shouldSelect) selectedItemIds.add(id);
+          else selectedItemIds.delete(id);
+        });
+      } else if (selectedItemIds.has(itemId)) {
+        selectedItemIds.delete(itemId);
+      } else {
+        selectedItemIds.add(itemId);
+      }
+      lastSelectedItemId = itemId;
+      renderItems();
+    };
+
+    const context = {
+      comp,
+      isQuote,
+      isBooking,
+      getPriceModeLabel,
+      dragDisabled,
+      selectionMode: catalogSelectionMode,
+      selectedItemIds,
+      toggleItemSelection
+    };
+
+    entries.forEach(({ category, catIndex, items }) => {
+      const section = createCategorySection(category, catIndex, categories.length, {
+        dragDisabled,
+        visibleItemCount: items.length,
+        hasFilters
+      });
+      itemsContainer.appendChild(section);
+      if (items.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-msg items-section-empty';
+        empty.textContent = 'Nenhum item nesta categoria.';
+        section.appendChild(empty);
+        return;
+      }
+      items.forEach(({ item, itemIdx }) => renderItemCard(category, item, itemIdx, { ...context, section }));
+    });
+  }
+
+  if (selectedItemIds.size > 0) {
+    const bulkBar = createBulkActionBar({
+      selectedCount: selectedItemIds.size,
+      categories,
+      onMakeVisible: () => {
+        const targetIds = new Set(selectedItemIds);
+        commitCatalogBatchMutation(
+          (cats) => applyBulkVisibility(cats, targetIds, 'visible'),
+          ({ changedCount }) =>
+            changedCount
+              ? `${changedCount} ${changedCount === 1 ? 'item ficou visível' : 'itens ficaram visíveis'}.`
+              : 'Os itens selecionados já estão visíveis.'
+        );
+      },
+      onHide: () => {
+        const targetIds = new Set(selectedItemIds);
+        commitCatalogBatchMutation(
+          (cats) => applyBulkVisibility(cats, targetIds, 'hidden'),
+          ({ changedCount }) =>
+            changedCount
+              ? `${changedCount} ${changedCount === 1 ? 'item foi ocultado' : 'itens foram ocultados'}.`
+              : 'Os itens selecionados já estão ocultos.'
+        );
+      },
+      onMoveToCategory: (targetCategoryId) => {
+        const targetIds = new Set(selectedItemIds);
+        commitCatalogBatchMutation(
+          (cats) => applyBulkMoveCategory(cats, targetIds, targetCategoryId),
+          ({ movedCount, targetCategory }) =>
+            movedCount
+              ? `${movedCount} ${movedCount === 1 ? 'item movido' : 'itens movidos'} para "${targetCategory?.name || 'categoria'}".`
+              : 'Os itens selecionados já estão nessa categoria.'
+        );
+      },
+      onDelete: (triggerBtn) => {
+        const count = selectedItemIds.size;
+        const targetIds = new Set(selectedItemIds);
+        confirmDestructiveAction({
+          title: 'Excluir itens selecionados',
+          message: `Deseja excluir ${count} ${count === 1 ? 'item selecionado' : 'itens selecionados'}?`,
+          triggerEl: triggerBtn,
+          onConfirm: () => {
+            selectedItemIds.clear();
+            lastSelectedItemId = null;
+            if (activeEditingItemId && targetIds.has(activeEditingItemId)) {
+              activeEditingItemId = null;
+            }
+            commitCatalogBatchMutation(
+              (cats) => applyBulkDelete(cats, targetIds),
+              ({ deletedCount }) =>
+                deletedCount
+                  ? `${deletedCount} ${deletedCount === 1 ? 'item excluído' : 'itens excluídos'}.`
+                  : ''
+            );
+          }
+        });
+      },
+      onClearSelection: () => {
+        selectedItemIds.clear();
+        lastSelectedItemId = null;
+        renderItems();
+      }
+    });
+    itemsContainer.appendChild(bulkBar);
+  }
 }
 
 const unnamedNewItems = new WeakSet();
@@ -1906,15 +2172,46 @@ function startNewItem(category, type = 'price') {
   select.focus();
 }
 
-function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBooking, getPriceModeLabel }) {
+function renderItemCard(category, item, itemIdx, {
+  section,
+  comp,
+  isQuote,
+  isBooking,
+  getPriceModeLabel,
+  dragDisabled = false,
+  selectionMode = false,
+  selectedItemIds: activeSelectedIds = new Set(),
+  toggleItemSelection = null
+}) {
     const card = document.createElement('div');
     // Accent bar visual highlight like Google Forms
     const isEditing = activeEditingItemId === item.id;
-    card.className = `item-block google-forms-card ${isEditing ? 'is-editing' : 'is-preview'}`;
+    const isSelected = activeSelectedIds.has(item.id);
+    card.className = `item-block google-forms-card ${isEditing ? 'is-editing' : 'is-preview'}${isSelected ? ' is-selected' : ''}`;
     card.id = 'item-card-' + item.id;
     card.dataset.itemIndex = String(itemIdx);
     card.dataset.label = item.name || 'Novo item';
     const grip = sortHandle(itemsContainer, card, 'item ' + card.dataset.label, (target, after) => moveByDrag(category, item, target, after));
+    if (dragDisabled) {
+      grip.disabled = true;
+      grip.classList.add('is-disabled');
+      grip.title = 'Ordenação pausada enquanto filtros ou seleção estão ativos';
+    }
+
+    const createSelectionCheckbox = () => {
+      const wrap = document.createElement('label');
+      wrap.className = 'item-select-checkbox';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = isSelected;
+      checkbox.setAttribute('aria-label', `Selecionar ${item.name || 'item'}`);
+      checkbox.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleItemSelection?.(item.id, event.shiftKey);
+      });
+      wrap.appendChild(checkbox);
+      return wrap;
+    };
 
     const toggleItem = () => {
       if (isEditing) {
@@ -1932,6 +2229,10 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     };
     card.addEventListener('click', (event) => {
       if (event.target.closest('button, input, textarea, select, a, label')) return;
+      if (selectionMode && !isEditing) {
+        toggleItemSelection?.(item.id, event.shiftKey);
+        return;
+      }
       if (!isEditing || event.target.closest('.item-header-row')) toggleItem();
     });
 
@@ -1951,7 +2252,7 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
       } else {
         thumb.innerHTML = `<svg width="20" height="20" class="svg-icon-gray"><use href="#icon-image"/></svg>`;
       }
-      previewHeader.append(grip, thumb);
+      previewHeader.append(selectionMode ? createSelectionCheckbox() : grip, thumb);
 
       const previewInfo = document.createElement('div');
       previewInfo.className = 'item-preview-info';
@@ -2033,7 +2334,7 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
       // Local symbol or inline SVG icon
       thumb.innerHTML = `<svg width="24" height="24" class="svg-icon-gray"><use href="#icon-image"/></svg>`;
     }
-    headerRow.append(grip, thumb);
+    headerRow.append(selectionMode ? createSelectionCheckbox() : grip, thumb);
 
     // Title / bold name + mode badge
     const itemPriceMode = isBooking ? 'fixed' : (item.priceMode || 'fixed');
@@ -2078,7 +2379,7 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     upBtn.type = 'button';
     upBtn.className = 'icon-btn';
     upBtn.setAttribute('aria-label', 'Subir item');
-    upBtn.disabled = itemIdx === 0;
+    upBtn.disabled = itemIdx === 0 || dragDisabled;
     upBtn.innerHTML = `<svg width="18" height="18"><use href="#icon-up"/></svg>`;
     upBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2090,7 +2391,7 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
     downBtn.type = 'button';
     downBtn.className = 'icon-btn';
     downBtn.setAttribute('aria-label', 'Descer item');
-    downBtn.disabled = itemIdx === category.items.length - 1;
+    downBtn.disabled = itemIdx === category.items.length - 1 || dragDisabled;
     downBtn.innerHTML = `<svg width="18" height="18"><use href="#icon-down"/></svg>`;
     downBtn.addEventListener('click', (e) => {
       e.stopPropagation();
