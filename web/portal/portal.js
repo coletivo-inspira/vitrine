@@ -1,4 +1,4 @@
-import { startColetivo, finishColetivo, hasColetivoCallback, cancelColetivo } from './coletivo-login.mjs';
+import { startColetivo, finishColetivo, hasColetivoCallback } from './coletivo-login.mjs';
 import { detectPlatformCms, hasPlatformAdminAccess, initializePlatformCms, showPlatformCms } from './platform-cms.js';
 import { detectSponsorImpact, hasSponsorImpactAccess, initializeSponsorImpact, showSponsorImpact } from './sponsor-impact.mjs';
 import { clearEditor, flushAutosave, isEditorShowingSite, loadEditor, showEditorTab } from './editor.js';
@@ -147,7 +147,6 @@ const insightsLikesTotal = globalThis.document?.getElementById('insights-likes-t
 const insightsLikesPeriod = globalThis.document?.getElementById('insights-likes-period');
 const insightsLikesList = globalThis.document?.getElementById('insights-likes-list');
 
-const googleLoginButton = globalThis.document?.getElementById('google-login-button');
 
 // Reserved slugs to block on the client side
 const RESERVED_SLUGS = ['admin', 'api', 'auth', 'app', 'www', 'portal', 'assets', 'data', 'login', 'logout'];
@@ -405,13 +404,17 @@ globalThis.document?.addEventListener('DOMContentLoaded', async () => {
   const coletivo = document.getElementById('coletivo-login-button');
   const notice = document.getElementById('coletivo-feedback');
   const warn = () => {
-    notice.textContent = 'O acesso pelo Coletivo não foi concluído. Tente novamente ou use o Google.';
+    notice.textContent = 'O acesso pelo Coletivo não foi concluído. Tente novamente.';
     notice.hidden = false;
   };
   const configRequest = fetchAuthConfig();
   if (coletivo) {
     void configRequest.then(config => {
-      if (!config?.coletivoEnabled || location.origin !== config.PORTAL_ORIGIN) return;
+      if (!config?.coletivoEnabled || location.origin !== config.PORTAL_ORIGIN) {
+        notice.textContent = 'O login pelo Coletivo está indisponível. Recarregue a página para tentar novamente.';
+        notice.hidden = false;
+        return;
+      }
       coletivo.hidden = false;
       coletivo.addEventListener('click', async () => {
         coletivo.disabled = true;
@@ -423,6 +426,9 @@ globalThis.document?.addEventListener('DOMContentLoaded', async () => {
     if (hasColetivoCallback()) {
       try { await finishColetivo(await configRequest); }
       catch { warn(); }
+    } else if (new URLSearchParams(location.search).has("code")) {
+      history.replaceState(null, "", location.pathname + location.hash);
+      warn();
     }
   }
   await checkSession();
@@ -719,20 +725,6 @@ function readCity(picker, input) {
 
 // Setup Events
 function setupEventListeners() {
-  // Google OAuth PKCE
-  googleLoginButton?.addEventListener('click', async () => {
-    try {
-      cancelColetivo();
-      googleLoginButton.disabled = true;
-      googleLoginButton.textContent = 'Redirecionando...';
-      await startGoogleLogin();
-    } catch (err) {
-      googleLoginButton.disabled = false;
-      googleLoginButton.textContent = 'Entrar com Google';
-      showFeedback('Erro ao iniciar login com Google. Tente novamente.', 'error');
-    }
-  });
-
   // Logout
   logoutButton?.addEventListener('click', async () => {
     await handleLogout();
@@ -859,217 +851,7 @@ function showSlugError(message) {
   newSiteSlugInput?.focus();
 }
 
-function extractAuthCodeFromUrl(deps = {}) {
-  const href =
-    deps.locationHref ??
-    deps.location?.href ??
-    globalThis.window?.location?.href ??
-    '';
-  if (href) {
-    try {
-      const parsed = new URL(href, 'http://localhost');
-      const code = parsed.searchParams.get('code');
-      if (typeof code === 'string' && code.trim()) {
-        return code.trim();
-      }
-    } catch {
-      // Fall through
-    }
-  }
-  const search =
-    deps.locationSearch ??
-    deps.location?.search ??
-    globalThis.window?.location?.search ??
-    '';
-  if (search) {
-    const params = new URLSearchParams(search);
-    const code = params.get('code');
-    if (typeof code === 'string' && code.trim()) {
-      return code.trim();
-    }
-  }
-  return null;
-}
-
-function clearAuthCodeFromUrl(deps = {}) {
-  const historyObj = deps.history ?? globalThis.window?.history ?? globalThis.history;
-  if (!historyObj || typeof historyObj.replaceState !== 'function') {
-    return null;
-  }
-  const href =
-    deps.locationHref ??
-    deps.location?.href ??
-    globalThis.window?.location?.href ??
-    'http://localhost/portal/';
-  try {
-    const parsed = new URL(href, 'http://localhost');
-    parsed.searchParams.delete('code');
-    const cleanUrl = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-    historyObj.replaceState(null, '', cleanUrl);
-    return cleanUrl;
-  } catch {
-    historyObj.replaceState(null, '', '/portal/');
-    return '/portal/';
-  }
-}
-
-export async function exchangePkceCode(code, deps = {}) {
-  const fetchImpl = deps.fetch ?? globalThis.fetch;
-  const storage = deps.sessionStorage ?? globalThis.sessionStorage;
-  const onFeedback = deps.showFeedback ?? showFeedback;
-  const onSection = deps.showSection ?? showSection;
-  const loadSitesFn = deps.loadSites ?? (() => loadSites(fetchImpl));
-
-  const codeVerifier =
-    typeof storage?.getItem === 'function'
-      ? (storage.getItem('pkce_verifier') || '').trim()
-      : '';
-
-  function cleanupPkceState() {
-    if (typeof storage?.removeItem === 'function') {
-      storage.removeItem('pkce_verifier');
-      storage.removeItem('supabase_publishable_key');
-    }
-    clearAuthCodeFromUrl(deps);
-  }
-
-  function handlePkceFailure(message) {
-    cleanupPkceState();
-    isOnline = true;
-    currentUser = null;
-    if (typeof storage?.removeItem === 'function') {
-      storage.removeItem('portal_local_authenticated');
-    }
-    if (demoModeBadge) demoModeBadge.hidden = true;
-    if (logoutButton) logoutButton.hidden = true;
-    onSection('auth');
-    onFeedback(message, 'error');
-    return { ok: false, error: message };
-  }
-
-  const trimmedCode = typeof code === 'string' ? code.trim() : '';
-  if (!trimmedCode || !codeVerifier) {
-    const retryCount = parseInt(storage?.getItem('pkce_retry_count') || '0', 10);
-    if (retryCount === 0 && typeof window !== 'undefined' && !deps.history) {
-      if (typeof storage?.setItem === 'function') {
-        storage.setItem('pkce_retry_count', '1');
-      }
-      onFeedback('Verificador PKCE ausente. Tentando reiniciar o login automaticamente...', 'info');
-      setTimeout(() => {
-        startGoogleLogin(deps);
-      }, 1500);
-      return { ok: false, error: 'missing_verifier_retrying' };
-    } else {
-      if (typeof storage?.removeItem === 'function') {
-        storage.removeItem('pkce_retry_count');
-      }
-      return handlePkceFailure(
-        'Sessão de login expirada ou verificador PKCE ausente. Inicie o login com Google novamente.'
-      );
-    }
-  } else {
-    if (typeof storage?.removeItem === 'function') {
-      storage.removeItem('pkce_retry_count');
-    }
-  }
-
-  const config = await fetchAuthConfig(fetchImpl);
-  if (!config || !config.supabaseUrl || !config.publishableKey) {
-    return handlePkceFailure(
-      'Configuração de autenticação do Supabase ausente ou indisponível no servidor.'
-    );
-  }
-
-  let accessToken = '';
-  try {
-    const tokenRes = await fetchImpl(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        apikey: config.publishableKey
-      },
-      body: JSON.stringify({
-        auth_code: trimmedCode,
-        code_verifier: codeVerifier
-      })
-    });
-
-    if (!tokenRes || !tokenRes.ok) {
-      return handlePkceFailure(
-        'Não foi possível trocar o código de autorização PKCE no Supabase. Tente entrar com Google novamente.'
-      );
-    }
-
-    const tokenData = await tokenRes.json().catch(() => null);
-    accessToken =
-      typeof tokenData?.access_token === 'string' ? tokenData.access_token.trim() : '';
-  } catch {
-    return handlePkceFailure(
-      'Falha de comunicação ao trocar o código PKCE no Supabase. Tente entrar com Google novamente.'
-    );
-  }
-
-  if (!accessToken) {
-    return handlePkceFailure(
-      'Resposta de autenticação inválida do provedor OAuth. Tente entrar com Google novamente.'
-    );
-  }
-
-  try {
-    const sessionRes = await fetchImpl('/api/auth/session', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${accessToken}`
-      },
-      body: JSON.stringify({ accessToken })
-    });
-
-    if (!sessionRes || !sessionRes.ok) {
-      return handlePkceFailure(
-        'Falha ao validar o token de sessão no servidor. Tente entrar com Google novamente.'
-      );
-    }
-
-    const sessionData = await sessionRes.json().catch(() => null);
-    if (!sessionData?.authenticated || !sessionData?.user?.id) {
-      return handlePkceFailure(
-        'Sessão retornada pelo servidor é inválida. Tente entrar com Google novamente.'
-      );
-    }
-
-    cleanupPkceState();
-    isOnline = true;
-    currentUser = sessionData.user;
-    if (typeof storage?.removeItem === 'function') {
-      storage.removeItem('portal_local_authenticated');
-    }
-    if (demoModeBadge) demoModeBadge.hidden = true;
-    if (logoutButton) logoutButton.hidden = false;
-    
-    const initialHash = deps.locationHash ?? deps.location?.hash ?? globalThis.window?.location?.hash ?? '';
-    const initialSection = getSectionFromHash(initialHash);
-    onSection(initialSection);
-    await loadSitesFn();
-    void detectPlatformCms(true);
-    void detectSponsorImpact(true);
-    return { ok: true, user: sessionData.user, sites };
-  } catch {
-    return handlePkceFailure(
-      'Erro de rede ao estabelecer a sessão no servidor. Tente entrar com Google novamente.'
-    );
-  }
-}
-
-// Check session on startup
 export async function checkSession(deps = {}) {
-  const authCode = extractAuthCodeFromUrl(deps);
-  if (authCode !== null) {
-    return exchangePkceCode(authCode, deps);
-  }
-
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const onSection = deps.showSection ?? showSection;
   const loadSitesFn = deps.loadSites ?? (() => loadSites(fetchImpl));
@@ -1108,32 +890,6 @@ export async function checkSession(deps = {}) {
     onSection('auth');
     return { ok: false, error: 'network_error' };
   }
-}
-
-// PKCE Generation helpers
-function generateRandomString(length) {
-  const array = new Uint32Array(length / 2);
-  globalThis.crypto.getRandomValues(array);
-  return Array.from(array, dec => ('0' + dec.toString(16)).substr(-2)).join('');
-}
-
-async function sha256(plain) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(plain);
-  return globalThis.crypto.subtle.digest('SHA-256', data);
-}
-
-function base64urlencode(a) {
-  let str = "";
-  const bytes = new Uint8Array(a);
-  const len = bytes.byteLength;
-  for (let i = 0; i < len; i++) {
-    str += String.fromCharCode(bytes[i]);
-  }
-  return btoa(str)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
 }
 
 export async function fetchAuthConfig(fetchImpl = globalThis.fetch) {
@@ -1183,42 +939,6 @@ export async function fetchAuthConfig(fetchImpl = globalThis.fetch) {
     return { supabaseUrl: fallbackUrl, publishableKey: fallbackKey };
   }
   return null;
-}
-
-export async function startGoogleLogin(deps = {}) {
-  const fetchImpl = deps.fetch ?? globalThis.fetch;
-  const onFeedback = deps.showFeedback ?? showFeedback;
-  const config = await fetchAuthConfig(fetchImpl);
-
-  if (!config || !config.supabaseUrl || !config.publishableKey) {
-    onFeedback(
-      'Configuração de autenticação do Supabase ausente ou indisponível no servidor. Verifique SUPABASE_ANON_KEY.',
-      'error'
-    );
-    return null;
-  }
-
-  const { supabaseUrl, publishableKey } = config;
-  const verifier = generateRandomString(56);
-  const storage = deps.sessionStorage ?? globalThis.sessionStorage;
-  if (storage && typeof storage.setItem === 'function') {
-    storage.setItem('pkce_verifier', verifier);
-    storage.setItem('supabase_publishable_key', publishableKey);
-  }
-
-  const hashed = await sha256(verifier);
-  const challenge = base64urlencode(hashed);
-
-  const origin = deps.origin ?? globalThis.window?.location?.origin ?? PORTAL_ORIGIN;
-  const redirectUrl = `${origin}/portal/`;
-  const googleAuthUrl = `${supabaseUrl}/auth/v1/authorize?provider=google&code_challenge=${challenge}&code_challenge_method=s256&redirect_to=${encodeURIComponent(redirectUrl)}`;
-
-  if (typeof deps.navigate === 'function') {
-    deps.navigate(googleAuthUrl);
-  } else if (typeof window !== 'undefined' && window.location) {
-    window.location.href = googleAuthUrl;
-  }
-  return googleAuthUrl;
 }
 
 // Logout
@@ -1379,7 +1099,7 @@ export function renderAccountEmailStatus(emailSpan, googleName, googleEmail) {
   } else if (cleanEmail) {
     emailSpan.textContent = `Conectado como ${cleanEmail}`;
   } else {
-    emailSpan.textContent = 'Conta Google conectada';
+    emailSpan.textContent = 'Conta do Coletivo Inspira';
   }
 }
 
