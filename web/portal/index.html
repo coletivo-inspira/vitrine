@@ -977,9 +977,11 @@
                     <input type="file" id="csv-file-input" accept=".csv,text/csv">
                     <details id="ifood-paste" hidden>
                       <summary>Avançado · Já tenho o código HTML</summary>
-                      <label for="ifood-html">Ou cole o HTML da página</label>
-                      <textarea id="ifood-html" class="item-input" rows="3" autocomplete="off" spellcheck="false" placeholder="&lt;html…"></textarea>
-                      <button type="button" class="button button-small button-pill" id="ifood-read-html">Ler itens da página</button>
+                      <div class="ifood-paste-fields">
+                        <label for="ifood-html">Ou cole o HTML da página</label>
+                        <textarea id="ifood-html" class="item-input" rows="3" autocomplete="off" spellcheck="false" placeholder="&lt;html…"></textarea>
+                        <button type="button" class="button button-small button-pill" id="ifood-read-html">Ler itens da página</button>
+                      </div>
                     </details>
                   </div>
                   <p id="file-notice" role="status"></p>

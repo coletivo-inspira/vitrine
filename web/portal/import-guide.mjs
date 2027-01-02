@@ -159,6 +159,14 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     connect.disabled = complete.disabled = false;
   }
 
+  function showIntegrationUnavailable() {
+    connect.hidden = true;
+    useFile.hidden = false;
+    result.textContent = 'Loja salva. A busca automática está indisponível neste ambiente. Use uma exportação do iFood ou uma página salva. O link sozinho não importa os itens.';
+    result.tabIndex = -1;
+    result.focus();
+  }
+
   async function authenticate(finishing) {
     const store = parseIfoodStore(link.value);
     if (!store || !isOnline() || !isIfood()) return;
@@ -169,6 +177,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     clearPreview();
     const token = version;
     connect.disabled = complete.disabled = fetchButton.disabled = true;
+    useFile.hidden = true;
     result.textContent = 'Aguardando o iFood…';
     try {
       const body = { merchantId: store.merchantId, storeUrl: store.url };
@@ -193,8 +202,12 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     } catch (error) {
       if (token !== version) return;
       clearAuth();
-      connect.hidden = false;
-      result.textContent = error.message;
+      if (integrationUnavailable(error)) {
+        showIntegrationUnavailable();
+      } else {
+        connect.hidden = false;
+        result.textContent = error.message;
+      }
     } finally {
       if (token === version) connect.disabled = complete.disabled = fetchButton.disabled = false;
     }
@@ -272,11 +285,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     } catch (error) {
       if (token !== version) return;
       if (integrationUnavailable(error)) {
-        connect.hidden = true;
-        useFile.hidden = false;
-        result.textContent = 'Loja salva. A busca automática está indisponível neste ambiente. Use uma exportação do iFood ou uma página salva. O link sozinho não importa os itens.';
-        result.tabIndex = -1;
-        result.focus();
+        showIntegrationUnavailable();
       } else {
         result.textContent = (error.message || 'Não foi possível buscar os itens.') +
           ' Confira a integração em Configurações ou escolha “Arquivo do iFood”.';

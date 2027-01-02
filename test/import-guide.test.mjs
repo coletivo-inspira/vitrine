@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { integrationUnavailable, sharedIfoodStore, prepareIfoodLink, previewIfoodItems } from '../web/portal/import-guide.mjs';
+import { bindImportGuide, integrationUnavailable, sharedIfoodStore, prepareIfoodLink, previewIfoodItems } from '../web/portal/import-guide.mjs';
 import { parseImportCatalogCSV } from '../web/portal/csv-catalog.js';
 import { readFileSync } from 'node:fs';
 
@@ -149,4 +149,114 @@ test('indisponibilidade da integração é diferente de falha de autorização',
   assert.ok(integrationUnavailable({ code: 'INTEGRATION_UNAVAILABLE' }));
   assert.ok(integrationUnavailable(new Error('As integrações externas não estão disponíveis neste ambiente.')));
   assert.equal(integrationUnavailable(new Error('Conecte a conta')), false);
+});
+
+test('details de HTML avançado usa container interno em vez de grid direto e oculta feedback vazio de cópia', () => {
+  const html = readFileSync(new URL('../web/portal/index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../web/portal/import-guide.css', import.meta.url), 'utf8');
+  const paste = html.slice(html.indexOf('<details id="ifood-paste"'), html.indexOf('</details>', html.indexOf('<details id="ifood-paste"')));
+  assert.match(paste, /<details id="ifood-paste" hidden>/);
+  assert.match(paste, /<summary>Avançado · Já tenho o código HTML<\/summary>/);
+  assert.match(paste, /<div class="ifood-paste-fields">[\s\S]*id="ifood-html"[\s\S]*id="ifood-read-html"[\s\S]*<\/div>/);
+  assert.match(css, /#import-guide #ifood-paste:not\(\[hidden\]\)\s*\{\s*display:\s*block;\s*\}/);
+  assert.match(css, /#import-guide #ifood-paste\[open\] > \.ifood-paste-fields\s*\{\s*display:\s*grid;/);
+  assert.match(css, /#ifood-copy-result:empty/);
+});
+
+test('bindImportGuide trata INTEGRATION_UNAVAILABLE em busca e conexão e faz fallback sem clipboard', async () => {
+  const nodes = new Map();
+  const makeNode = (id, tag = 'div') => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const node = {
+      id, tagName: tag.toUpperCase(), value: '', textContent: '', hidden: false, disabled: false,
+      checked: false, open: false, tabIndex: 0, href: '', focused: false, className: '',
+      addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); },
+      dispatch(type, event = {}) {
+        const ev = { target: node, preventDefault() { this.defaultPrevented = true; }, ...event };
+        for (const fn of listeners.get(type) ?? []) fn(ev);
+        return ev;
+      },
+      dispatchEvent(ev) { return node.dispatch(ev.type, ev); },
+      setAttribute(name, val) { attrs.set(name, String(val)); if (name === 'href') node.href = String(val); },
+      removeAttribute(name) { attrs.delete(name); if (name === 'href') node.href = ''; },
+      setCustomValidity() {},
+      focus() { node.focused = true; },
+      append(...children) { node.children = [...(node.children ?? []), ...children]; },
+      replaceChildren(...children) { node.children = children; }
+    };
+    return node;
+  };
+  const field = id => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  const dialog = {
+    open: true,
+    listeners: new Map(),
+    querySelector(sel) {
+      if (sel.startsWith('#')) return field(sel.slice(1));
+      if (sel === '[value="merge"]') return field('mode-merge');
+      return makeNode(sel);
+    },
+    querySelectorAll() { return [field('mode-merge')]; },
+    addEventListener(type, fn) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]); }
+  };
+  const storeUrl = 'https://www.ifood.com.br/delivery/bh-mg/loja/8f67d3bb-0d15-45b0-88c3-67c68183ad29';
+  const prevDoc = globalThis.document;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  globalThis.document = { createElement: tag => makeNode(tag, tag) };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'iPhone', clipboard: undefined }
+  });
+  try {
+    const unavailable = Object.assign(new Error('As integrações externas não estão disponíveis neste ambiente.'), { code: 'INTEGRATION_UNAVAILABLE' });
+    bindImportGuide(dialog, {
+      getContent: () => ({ deliveryPlatforms: { ifood: { storeUrl } }, categories: [] }),
+      commit: () => {},
+      activeLimit: () => 100,
+      isOnline: () => true,
+      uploadPhoto: async () => {},
+      fetchMenu: async () => { throw unavailable; },
+      authorize: async () => { throw unavailable; }
+    });
+    field('import-source').value = 'ifood';
+    field('import-source').dispatch('change');
+    field('ifood-connect').dispatch('click');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(field('ifood-connect').hidden, true);
+    assert.equal(field('ifood-use-file').hidden, false);
+    assert.match(field('ifood-result').textContent, /indisponível neste ambiente/);
+    assert.equal(field('ifood-result').focused, true);
+
+    field('ifood-result').focused = false;
+    field('ifood-fetch').dispatch('click');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(field('ifood-connect').hidden, true);
+    assert.equal(field('ifood-use-file').hidden, false);
+    assert.equal(field('ifood-result').focused, true);
+
+    field('ifood-use-page').dispatch('click');
+    assert.equal(field('ifood-copy-store').hidden, false);
+    await field('ifood-copy-store').onclick();
+    assert.match(field('ifood-copy-result').textContent, /Toque e segure/);
+
+    let copied = '';
+    globalThis.navigator.clipboard = { writeText: async text => { copied = text; } };
+    await field('ifood-copy-store').onclick();
+    assert.equal(copied, storeUrl);
+    assert.match(field('ifood-copy-result').textContent, /Link copiado/);
+
+    field('ifood-store-url').value = '';
+    const pasteEv = field('ifood-store-url').dispatch('paste', {
+      clipboardData: { getData: () => 'Olha!\n' + storeUrl + '?utm_source=ios' }
+    });
+    assert.equal(pasteEv.defaultPrevented, true);
+    assert.equal(field('ifood-store-url').value, storeUrl);
+  } finally {
+    globalThis.document = prevDoc;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete globalThis.navigator;
+  }
 });
