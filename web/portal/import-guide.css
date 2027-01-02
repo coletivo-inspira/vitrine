@@ -53,3 +53,12 @@
 #ifood-steps li::marker { font-weight: 700; }
 #ifood-steps a { font-weight: 600; }
 #import-guide #ifood-device { font-size: 16px; }
+.first-import { margin-top: 12px; }
+#import-guide :is(#import-hide-label, #import-photo-label):not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+}
+#toolbar-add-item-menu { max-height: calc(100dvh - 120px); overflow-y: auto; }
+#toolbar-add-item-menu [hidden] { display: none; }

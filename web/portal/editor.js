@@ -64,6 +64,7 @@ import {
 } from '../assets/quota-rules.mjs';
 import { exportCatalogToCSV, exportCatalogToJSON } from './csv-catalog.js';
 import { createItemTypeChoiceGrid } from './item-type-picker.mjs';
+import { downloadCatalogPhoto } from './catalog-photos.mjs';
 import { bindImportGuide } from './import-guide.mjs';
 
 let currentSite = null;
@@ -706,13 +707,12 @@ function setupEditorEvents() {
   toolbarAddItem?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!currentDraft) return;
-    if (currentDraft.content.catalogType === 'booking') return;
     const expanded = toolbarAddItem.getAttribute('aria-expanded') === 'true';
     toolbarAddItem.setAttribute('aria-expanded', expanded ? 'false' : 'true');
     if (toolbarAddItemMenu) {
       toolbarAddItemMenu.hidden = expanded;
       if (!expanded) {
-        const firstOpt = toolbarAddItemMenu.querySelector('.toolbar-mode-option');
+        const firstOpt = toolbarAddItemMenu.querySelector('.toolbar-mode-option:not([hidden])');
         firstOpt?.focus();
       }
     }
@@ -725,7 +725,7 @@ function setupEditorEvents() {
         toolbarAddItem.setAttribute('aria-expanded', 'true');
         toolbarAddItemMenu.hidden = false;
       }
-      const opts = Array.from(toolbarAddItemMenu?.querySelectorAll('.toolbar-mode-option') || []);
+      const opts = Array.from(toolbarAddItemMenu?.querySelectorAll('.toolbar-mode-option:not([hidden])') || []);
       if (opts.length > 0) {
         const target = e.key === 'ArrowUp' ? opts[opts.length - 1] : opts[0];
         target?.focus();
@@ -755,10 +755,15 @@ function setupEditorEvents() {
     }
   });
 
-  toolbarAddItemMenu?.querySelectorAll('.toolbar-mode-option').forEach((opt) => {
+  toolbarAddItemMenu?.querySelectorAll('.toolbar-mode-option:not([hidden])').forEach((opt) => {
     opt.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!currentDraft) return;
+      if (opt.id === 'toolbar-import') {
+        closeToolbarAddMenu();
+        openDialog(importGuide, toolbarAddItem);
+        return;
+      }
       if (!currentDraft.content.categories || currentDraft.content.categories.length === 0) {
         addCategory('Geral');
       }
@@ -1117,6 +1122,14 @@ function setupEditorEvents() {
   csvUploadBtn?.addEventListener('click', () => openDialog(importGuide, csvUploadBtn));
   bindImportGuide(importGuide, {
     isOnline: () => currentIsOnline,
+    uploadPhoto: async (url, id, signal) => {
+      const siteId = currentSite.id;
+      const file = await downloadCatalogPhoto(url, signal);
+      const blob = await resizeAndConvertToWebP(file);
+      signal.throwIfAborted();
+      if (currentSite?.id !== siteId) throw new Error('A vitrine mudou.');
+      return uploadImageToSupabaseStorage(blob, id, { library: true, signal });
+    },
     authorize: (action, body) => portalRequest('/api/sites/' + encodeURIComponent(currentSite.id) + '/integrations/ifood/' + action, {
       method: 'POST', body: JSON.stringify(body)
     }),
@@ -1746,10 +1759,15 @@ function renderItems() {
   const toolbarAddMenuWrapper = document.querySelector('.toolbar-menu-wrapper');
   const toolbarAddBtnEl = document.getElementById('toolbar-add-item');
   if (toolbarAddMenuWrapper) {
-    toolbarAddMenuWrapper.hidden = isBooking;
-  } else if (toolbarAddBtnEl) {
-    toolbarAddBtnEl.hidden = isBooking;
+    for (const option of toolbarAddMenuWrapper.querySelectorAll('[data-price-mode]')) {
+      option.hidden = isBooking && option.dataset.priceMode !== 'fixed';
+      if (option.dataset.priceMode === 'fixed') {
+        option.querySelector('strong').textContent = isBooking ? 'Novo serviço' : 'Item à venda';
+        option.querySelector('.toolbar-mode-row + span').textContent = isBooking ? 'Definir duração e preço' : 'Preço fixo na vitrine';
+      }
+    }
   }
+  toolbarAddBtnEl?.setAttribute('aria-label', isBooking ? 'Adicionar serviço' : 'Adicionar item');
 
   const getPriceModeLabel = (mode) => {
     if (mode === 'offer') return 'Item de lance';
@@ -1774,6 +1792,11 @@ function renderItems() {
     `${categories.length} ${categories.length === 1 ? 'categoria' : 'categorias'} · ${totalItems} ${totalItems === 1 ? 'item' : 'itens'} na vitrine`;
   formHeaderCard.appendChild(formTitle);
   formHeaderCard.appendChild(formSubtitle);
+  if (!totalItems) {
+    const start = sectionButton(isBooking ? 'Importar serviços' : 'Importar produtos', '', () => openDialog(importGuide, start));
+    start.classList.add('first-import');
+    formHeaderCard.appendChild(start);
+  }
   itemsContainer.appendChild(formHeaderCard);
 
   if (categories.length === 0) {
@@ -1859,7 +1882,8 @@ function startNewItem(category, type = 'price') {
     selectedCategoryForItems = category.id;
     addItem(type, mode);
   });
-  card.append(header, grid);
+  const importButton = sectionButton('Importar produtos', '', () => openDialog(importGuide, importButton));
+  card.append(header, grid, importButton);
   section.appendChild(card);
   select.focus();
 }
@@ -2343,6 +2367,13 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
       }
 
       fileGroup.appendChild(statusSpan);
+      if (item.imageUrl) {
+        const copy = sectionButton('Copiar link da foto', '', async () => {
+          const ok = await copyToClipboard(item.imageUrl);
+          showFeedback(ok ? 'Link da foto copiado.' : 'Não foi possível copiar o link.', ok ? 'success' : 'error');
+        });
+        fileGroup.appendChild(copy);
+      }
 
       fileInp.addEventListener('change', async () => {
         const file = fileInp.files?.[0];
@@ -2350,10 +2381,13 @@ function renderItemCard(category, item, itemIdx, { section, comp, isQuote, isBoo
 
         statusSpan.textContent = 'Convertendo para WebP...';
         try {
+          const draft = currentDraft;
           const webpBlob = await resizeAndConvertToWebP(file);
+          if (currentDraft !== draft) return;
           if (currentIsOnline) {
             statusSpan.textContent = 'Enviando imagem...';
-            const uploadedUrl = await uploadImageToSupabaseStorage(webpBlob, item.id);
+            const uploadedUrl = await uploadImageToSupabaseStorage(webpBlob, item.id, { library: true });
+            if (currentDraft !== draft) return;
             item.imageUrl = uploadedUrl;
             statusSpan.textContent = `Foto enviada (${Math.ceil(webpBlob.size / 1024)} KB)`;
             renderItems();
@@ -2697,11 +2731,12 @@ async function uploadTestimonialPhoto(file) {
 }
 
 // Server-side authenticated proxy upload (uses HttpOnly session cookie — zero client token exposure)
-async function uploadImageToSupabaseStorage(blob, itemId) {
+async function uploadImageToSupabaseStorage(blob, itemId, { library = false, signal } = {}) {
   const safeId = String(itemId || 'item').replace(/[^a-zA-Z0-9._-]/g, '-');
-  const uploadUrl = `/api/sites/${encodeURIComponent(currentSite.id)}/upload?itemId=${encodeURIComponent(safeId)}`;
+  const uploadUrl = `/api/sites/${encodeURIComponent(currentSite.id)}/${library ? 'assets' : 'upload'}?itemId=${encodeURIComponent(safeId)}`;
 
   const res = await fetch(uploadUrl, {
+    signal,
     method: 'POST',
     headers: {
       'Content-Type': 'image/webp'
@@ -2715,6 +2750,7 @@ async function uploadImageToSupabaseStorage(blob, itemId) {
   }
 
   const data = await res.json();
+  if (!data?.imageUrl || new URL(data.imageUrl).protocol !== 'https:') throw new Error('O armazenamento não devolveu o link da foto.');
   return data.imageUrl;
 }
 

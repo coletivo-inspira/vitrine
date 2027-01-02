@@ -605,7 +605,7 @@ test('Fase 5 - Suíte E2E Opaque-Box de Ponta a Ponta (Worker + Static Assets di
     assert.equal(portalPageRes.headers.get('content-security-policy'), PORTAL_CSP_HEADER);
     assert.match(
       portalPageRes.headers.get('content-security-policy') || '',
-      /connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co;/
+      /connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co https:\/\/storage\.googleapis\.com\/prod-cardapio-web\/uploads\/item\/image\/ https:\/\/static\.ifood-static\.com\.br\/image\/upload\/;/
     );
 
     const portalLegacyRedirectRes = await worker.fetch(
