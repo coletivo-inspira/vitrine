@@ -12,6 +12,7 @@ import {
   bindMenu,
   closeDialog,
   copyToClipboard,
+  extractSiteCardSummary,
   openDialog,
   portalRequest,
   publicUrlForSite,
@@ -3206,7 +3207,10 @@ async function runAutosave() {
     savedDraftContent = sentContent;
     if (editorRevisionIndicator) editorRevisionIndicator.textContent = `Revisão: ${draft.revision}`;
     if (conflictBanner) conflictBanner.hidden = true;
-    updateSiteSummary(site.id, { updatedAt: draft.updatedAt || new Date().toISOString() });
+    updateSiteSummary(site.id, {
+      updatedAt: draft.updatedAt || new Date().toISOString(),
+      ...extractSiteCardSummary(draft.content, site.template)
+    });
     if (hasUnsavedDraftChanges()) {
       setSaveIndicator('saving');
       scheduleAutosave();

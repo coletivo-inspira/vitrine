@@ -166,7 +166,7 @@
         <div id="home-search" class="home-search" role="search">
           <label class="visually-hidden" for="home-search-input">Buscar vitrines</label>
           <svg class="home-search-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="home-search-input" class="home-search-input" type="search" placeholder="Buscar vitrines" autocomplete="off" enterkeyhint="search">
+          <input id="home-search-input" class="home-search-input" type="search" placeholder="Buscar por nome, endereço, modelo ou segmento" autocomplete="off" enterkeyhint="search">
         </div>
 
         <div class="top-bar-controls">
@@ -268,63 +268,28 @@
           </form>
         </section>
 
-        <!-- Início: Começar nova vitrine + Vitrines recentes -->
-        <section id="inicio-section" class="shell-section home-section" aria-labelledby="home-start-title">
+        <!-- Início: Vitrines recentes + FAB de nova vitrine -->
+        <section id="inicio-section" class="shell-section home-section" aria-labelledby="home-recent-title">
           <div id="billing-notice" class="billing-notice" role="status" aria-live="polite" hidden></div>
-
-          <div class="home-start-band">
-            <div class="home-band-inner">
-              <h1 id="home-start-title" class="home-band-title">Começar nova vitrine</h1>
-              <ul class="template-row" aria-label="Modelos de vitrine">
-                <li>
-                  <button type="button" class="template-card" data-template="products">
-                    <span class="template-thumb thumb-products" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="template-name">Produtos</span>
-                    <span class="template-desc">Itens com preço e carrinho para o WhatsApp</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" class="template-card" data-template="services">
-                    <span class="template-thumb thumb-services" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="template-name">Serviços e produtos</span>
-                    <span class="template-desc">Página completa com destaques e perguntas</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" class="template-card" data-template="booking">
-                    <span class="template-thumb thumb-booking" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="template-name">Agendamento</span>
-                    <span class="template-desc">Serviço, dia e horário</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" class="template-card" data-template="quote">
-                    <span class="template-thumb thumb-quote" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="template-name">Orçamento</span>
-                    <span class="template-desc">Lista de interesse, preço opcional</span>
-                  </button>
-                </li>
-                <li>
-                  <button type="button" class="template-card" data-template="custom">
-                    <span class="template-thumb thumb-custom" aria-hidden="true"><span></span><span></span><span></span></span>
-                    <span class="template-name">Sob medida</span>
-                    <span class="template-desc">Pedido ao Coletivo Inspira</span>
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </div>
 
           <div id="linktree-invitations" class="linktree-invitations" hidden></div>
 
           <div class="home-recent">
             <div class="home-recent-head">
-              <h2 id="home-recent-title" class="home-recent-title">Vitrines recentes</h2>
+              <h1 id="home-recent-title" class="home-recent-title">Vitrines recentes</h1>
               <div id="sites-view-filter-slot" class="sites-view-filter-slot"></div>
             </div>
+            <div id="home-filters-bar" class="home-filters-bar" role="region" aria-label="Filtros de vitrines" hidden></div>
             <p id="sites-list-status" class="empty-msg" role="status" aria-live="polite">Carregando vitrines...</p>
+            <div class="home-empty-actions">
+              <button type="button" id="home-clear-filters-btn" class="button button-small button-secondary button-pill home-clear-filters-btn" hidden>Limpar filtros</button>
+            </div>
             <ul id="sites-list-container" class="vitrine-grid" aria-labelledby="home-recent-title"></ul>
           </div>
+
+          <button type="button" id="home-new-vitrine-fab" class="home-fab" aria-label="Criar nova vitrine" aria-haspopup="dialog" aria-controls="new-vitrine-model-dialog" title="Criar nova vitrine">
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-plus"></use></svg>
+          </button>
         </section>
 
         <!-- Section 2B: Administração da plataforma (Dono, Administrador e Gestor de licenças; abas por capacidade) -->
@@ -1657,6 +1622,69 @@
         </div>
       </footer>
     </div>
+
+    <!-- Diálogo: Escolher modelo para nova vitrine (sem form) -->
+    <dialog id="new-vitrine-model-dialog" class="portal-dialog model-picker-dialog" aria-labelledby="new-vitrine-model-dialog-title">
+      <div class="portal-dialog-body model-picker-body">
+        <span class="sheet-grabber" aria-hidden="true"></span>
+        <div class="dialog-header model-picker-header">
+          <div>
+            <h2 id="new-vitrine-model-dialog-title" class="portal-dialog-title">Nova vitrine</h2>
+            <p class="portal-dialog-desc">Escolha o modelo ideal para começar.</p>
+          </div>
+          <button class="icon-button dialog-close-btn" type="button" aria-label="Fechar">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <ul class="template-row model-picker-grid" aria-label="Modelos de vitrine">
+          <li>
+            <button type="button" class="template-card" data-template="products">
+              <span class="template-thumb thumb-products" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="template-card-copy">
+                <span class="template-name">Produtos</span>
+                <span class="template-desc">Itens com preço e carrinho para o WhatsApp</span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="template-card" data-template="services">
+              <span class="template-thumb thumb-services" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="template-card-copy">
+                <span class="template-name">Serviços e produtos</span>
+                <span class="template-desc">Página completa com destaques e perguntas</span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="template-card" data-template="booking">
+              <span class="template-thumb thumb-booking" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="template-card-copy">
+                <span class="template-name">Agendamento</span>
+                <span class="template-desc">Serviço, dia e horário</span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="template-card" data-template="quote">
+              <span class="template-thumb thumb-quote" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="template-card-copy">
+                <span class="template-name">Orçamento</span>
+                <span class="template-desc">Lista de interesse, preço opcional</span>
+              </span>
+            </button>
+          </li>
+          <li class="template-item-custom">
+            <button type="button" class="template-card" data-template="custom">
+              <span class="template-thumb thumb-custom" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="template-card-copy">
+                <span class="template-name">Sob medida</span>
+                <span class="template-desc">Pedido ao Coletivo Inspira</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </div>
+    </dialog>
 
     <!-- Diálogo: Nova vitrine (nome e endereço) -->
     <dialog id="new-vitrine-dialog" class="portal-dialog" aria-labelledby="new-vitrine-title" aria-describedby="new-vitrine-model-text">

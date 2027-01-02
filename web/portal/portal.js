@@ -20,6 +20,7 @@ import {
 } from './site-lifecycle.js';
 import { renderInsightsOrigin } from './insights-origin.mjs';
 import { captureInviteToken, renderInviteConfirmation } from './invite-accept.mjs';
+import { isStorefrontPaletteId } from '../assets/storefront-palettes.mjs';
 
 // State variables
 let isOnline = false;
@@ -29,6 +30,7 @@ let activeSite = null;
 let currentSection = null;
 let routeToken = 0;
 let homeSearchQuery = '';
+let homeFilters = { status: 'all', model: 'all', segment: 'all' };
 let newVitrineTemplate = 'products';
 let newSiteSlugTouched = false;
 let insightsRequestToken = 0;
@@ -73,6 +75,10 @@ const globalFeedback = globalThis.document?.getElementById('global-feedback');
 const sitesListContainer = globalThis.document?.getElementById('sites-list-container');
 const sitesListStatus = globalThis.document?.getElementById('sites-list-status');
 const sitesViewFilterSlot = globalThis.document?.getElementById('sites-view-filter-slot');
+const homeFiltersBar = globalThis.document?.getElementById('home-filters-bar');
+const homeClearFiltersBtn = globalThis.document?.getElementById('home-clear-filters-btn');
+const homeNewVitrineFab = globalThis.document?.getElementById('home-new-vitrine-fab');
+const newVitrineModelDialog = globalThis.document?.getElementById('new-vitrine-model-dialog');
 const accountMenuButton = globalThis.document?.getElementById('account-menu-button');
 const accountMenu = globalThis.document?.getElementById('account-menu');
 const accountMenuName = globalThis.document?.getElementById('account-menu-name');
@@ -600,21 +606,55 @@ export function updateSiteSummary(siteId, patch) {
 // Início: modelos, busca e diálogo de nova vitrine
 // ==========================================
 
+function closeStatusTooltips(except = null) {
+  globalThis.document?.querySelectorAll('.vitrine-card-status.is-tooltip-open').forEach((el) => {
+    if (el !== except) el.classList.remove('is-tooltip-open');
+  });
+}
+
+function clearHomeFilters() {
+  homeSearchQuery = '';
+  homeFilters = { status: 'all', model: 'all', segment: 'all' };
+  if (homeSearchInput) homeSearchInput.value = '';
+  renderSites();
+  homeSearchInput?.focus();
+}
+
 function setupHomeControls() {
   homeSearchInput?.addEventListener('input', () => {
     homeSearchQuery = homeSearchInput.value;
     renderSites();
   });
 
+  homeNewVitrineFab?.addEventListener('click', () => {
+    openDialog(newVitrineModelDialog, homeNewVitrineFab);
+  });
+
+  homeClearFiltersBtn?.addEventListener('click', () => {
+    clearHomeFilters();
+  });
+
   globalThis.document?.querySelectorAll('.template-card').forEach((card) => {
     card.addEventListener('click', () => {
       const template = card.getAttribute('data-template') || 'products';
+      if (newVitrineModelDialog) newVitrineModelDialog.returnFocusTarget = null;
+      closeDialog(newVitrineModelDialog);
       if (template === 'custom') {
         startCustomRequest();
       } else {
-        openNewVitrineDialog(template, card);
+        openNewVitrineDialog(template, homeNewVitrineFab || card);
       }
     });
+  });
+
+  globalThis.document?.addEventListener('click', (event) => {
+    if (!event.target?.closest?.('.vitrine-card-status')) {
+      closeStatusTooltips();
+    }
+  });
+
+  globalThis.document?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeStatusTooltips();
   });
 }
 
@@ -1853,12 +1893,145 @@ function setSitesStatus(message) {
   sitesListStatus.hidden = !message;
 }
 
-function catalogTypeOfSite(site) {
-  const template = site?.template || '';
+const SAFE_COVER_PATH_RE = /^\/[a-z0-9][a-z0-9/_.-]*$/i;
+const SUPABASE_COVER_PREFIX = 'https://qawlpsrfewosxsfgmmpm.supabase.co/storage/v1/object/public/catalog-images/';
+const DEFAULT_OG_IMAGE_PATH = '/assets/brand/og-vitrine.png';
+
+const MODEL_LABELS = Object.freeze({
+  products: 'Produtos',
+  services: 'Serviços e produtos',
+  booking: 'Agendamento',
+  quote: 'Orçamento'
+});
+
+const SEGMENT_LABELS = Object.freeze({
+  food: 'Alimentação',
+  art: 'Arte & design',
+  photo: 'Fotografia & mídia',
+  health: 'Saúde',
+  tech: 'Tecnologia'
+});
+
+const SEGMENT_SYNONYMS = Object.freeze({
+  food: ['restaurante', 'restaurantes', 'comida', 'gastronomia', 'pizzaria', 'lanchonete', 'cafeteria', 'padaria', 'doceria'],
+  art: ['arte', 'design', 'atelie', 'artesanato'],
+  photo: ['fotografia', 'foto', 'midia', 'video'],
+  health: ['saude', 'clinica', 'bem-estar', 'estetica'],
+  tech: ['tecnologia', 'tech', 'software', 'ti']
+});
+
+export function getSafeCoverUrl(url) {
+  if (typeof url !== 'string') return '';
+  const value = url.trim();
+  if (!value) return '';
+  if (value.startsWith('/')) {
+    if (value.startsWith('//') || value === DEFAULT_OG_IMAGE_PATH || value.startsWith(`${DEFAULT_OG_IMAGE_PATH}?`)) {
+      return '';
+    }
+    return SAFE_COVER_PATH_RE.test(value) ? value : '';
+  }
+  if (value.startsWith(SUPABASE_COVER_PREFIX)) {
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'https:' && parsed.href.startsWith(SUPABASE_COVER_PREFIX) ? parsed.href : '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function extractCoverUrlFromContent(content) {
+  if (!content || typeof content !== 'object') return null;
+  const home = Array.isArray(content.structure?.pages)
+    ? content.structure.pages.find((page) => page?.slug === 'home')
+    : null;
+  const heroUrl = Array.isArray(home?.sections)
+    ? home.sections.find((section) => section?.moduleCode === 'hero' && section.active !== false)?.config?.imageUrl
+    : null;
+  const candidates = [
+    heroUrl,
+    content.coverUrl,
+    content.logoUrl,
+    content.structure?.theme?.logoUrl
+  ];
+  for (const candidate of candidates) {
+    const safe = getSafeCoverUrl(candidate);
+    if (safe) return safe;
+  }
+  if (Array.isArray(content.categories)) {
+    for (const category of content.categories) {
+      if (category?.active === false) continue;
+      if (Array.isArray(category?.items)) {
+        for (const item of category.items) {
+          if (item?.active === false) continue;
+          const safe = getSafeCoverUrl(item?.imageUrl);
+          if (safe) return safe;
+        }
+      }
+    }
+    for (const category of content.categories) {
+      if (category?.active === false) continue;
+      const safe = getSafeCoverUrl(category?.imageUrl);
+      if (safe) return safe;
+    }
+  }
+  if (Array.isArray(content.items)) {
+    for (const item of content.items) {
+      if (item?.active === false) continue;
+      const safe = getSafeCoverUrl(item?.imageUrl);
+      if (safe) return safe;
+    }
+  }
+  return null;
+}
+
+export function extractSiteCardSummary(content, fallbackTemplate = '') {
+  const template = String(content?.template || fallbackTemplate || '');
+  const rawCatalogType = content?.catalogType
+    || (template.startsWith('booking') ? 'booking' : template.startsWith('quote') ? 'quote' : 'products');
+  const rawPalette = content?.structure?.themeOverrides?.palette ?? content?.structure?.theme?.palette ?? null;
+  const palette = isStorefrontPaletteId(rawPalette) ? rawPalette : null;
+  const coverUrl = extractCoverUrlFromContent(content);
+  return {
+    catalogType: rawCatalogType,
+    palette,
+    coverUrl
+  };
+}
+
+function readLocalDraftContent(siteId) {
+  if (!siteId) return null;
+  try {
+    const raw = globalThis.localStorage?.getItem(`vitrine_local_draft_${siteId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.content && typeof parsed.content === 'object' ? parsed.content : null;
+  } catch {
+    return null;
+  }
+}
+
+export function catalogTypeOfSite(site) {
+  const template = String(site?.template || '').toLowerCase();
   if (template.startsWith('servicos')) return 'services';
-  if (template.startsWith('booking')) return 'booking';
-  if (template.startsWith('quote')) return 'quote';
+  const type = String(site?.catalogType || '').toLowerCase();
+  if (type === 'booking' || template.startsWith('booking')) return 'booking';
+  if (type === 'quote' || template.startsWith('quote')) return 'quote';
   return 'products';
+}
+
+function resolveSiteCardMeta(site) {
+  const localContent = !isOnline ? readLocalDraftContent(site?.id) : null;
+  const rawCatalogType = site?.catalogType || localContent?.catalogType;
+  const catalogType = catalogTypeOfSite({ ...site, catalogType: rawCatalogType });
+  const rawPalette = site?.palette
+    ?? localContent?.structure?.themeOverrides?.palette
+    ?? localContent?.structure?.theme?.palette
+    ?? null;
+  const palette = isStorefrontPaletteId(rawPalette) ? rawPalette : null;
+  const coverUrl = getSafeCoverUrl(site?.coverUrl) || extractCoverUrlFromContent(localContent) || '';
+  return { catalogType, palette, coverUrl };
 }
 
 function formatShortDate(value) {
@@ -1874,24 +2047,188 @@ function normalizeSearch(text) {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+export function getSiteStatusInfo(site) {
+  if (site?.archivedAt) return { key: 'archived', label: 'Arquivada', className: 'is-archived' };
+  if (site?.pausedAt) return { key: 'paused', label: 'Pausada', className: 'is-paused' };
+  if (isSitePublished(site)) return { key: 'published', label: 'Publicada', className: 'is-published' };
+  return { key: 'draft', label: 'Rascunho', className: 'is-draft' };
+}
+
+function getSiteSegment(site) {
+  const raw = String(site?.businessType || site?.storefrontType || site?.segment || site?.area || '').trim();
+  if (!raw) return null;
+  const norm = normalizeSearch(raw);
+  if (norm === 'food' || norm === 'alimentacao' || norm === 'restaurante' || norm === 'restaurantes') {
+    return {
+      key: 'food',
+      label: 'Alimentação',
+      chipLabel: 'Alimentação / Restaurante',
+      terms: [raw, 'Alimentação', ...SEGMENT_SYNONYMS.food]
+    };
+  }
+  for (const [key, label] of Object.entries(SEGMENT_LABELS)) {
+    if (key === 'food') continue;
+    if (norm === key || norm === normalizeSearch(label)) {
+      return {
+        key,
+        label,
+        chipLabel: label,
+        terms: [raw, label, ...(SEGMENT_SYNONYMS[key] || [])]
+      };
+    }
+  }
+  return { key: norm, label: raw, chipLabel: raw, terms: [raw] };
+}
+
 export function isSitePublished(site) {
   return Boolean(site?.publishedAt);
 }
 
-export function filterSitesForHome(list, query) {
+export function hasActiveHomeFilters(query = homeSearchQuery, filters = homeFilters) {
+  return Boolean(
+    String(query || '').trim()
+    || (filters?.status && filters.status !== 'all')
+    || (filters?.model && filters.model !== 'all')
+    || (filters?.segment && filters.segment !== 'all')
+  );
+}
+
+export function filterSitesForHome(list, query = '', filters = {}) {
   const normalized = normalizeSearch(query).trim();
+  const statusFilter = filters?.status || 'all';
+  const modelFilter = filters?.model || 'all';
+  const segmentFilter = filters?.segment || 'all';
+
   return list
-    .filter((site) => !normalized || normalizeSearch(`${site.name} ${site.slug}`).includes(normalized))
+    .filter((site) => {
+      const model = catalogTypeOfSite(site);
+      const statusInfo = getSiteStatusInfo(site);
+      const segment = getSiteSegment(site);
+
+      if (statusFilter !== 'all' && statusInfo.key !== statusFilter) return false;
+      if (modelFilter !== 'all' && model !== modelFilter) return false;
+      if (segmentFilter !== 'all' && segment?.key !== segmentFilter) return false;
+
+      if (!normalized) return true;
+      const haystack = [
+        site.name,
+        site.slug,
+        MODEL_LABELS[model] || '',
+        statusInfo.label,
+        site.businessType || '',
+        ...(segment?.terms || [])
+      ].join(' ');
+      return normalizeSearch(haystack).includes(normalized);
+    })
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
 }
 
-function renderSites() {
+function collectSegmentsFromSites(viewSites) {
+  const map = new Map();
+  for (const site of viewSites) {
+    const seg = getSiteSegment(site);
+    if (seg && !map.has(seg.key)) {
+      map.set(seg.key, seg);
+    }
+  }
+  return Array.from(map.values());
+}
+
+function renderHomeFiltersBar(viewSites, focusKey = null) {
+  if (!homeFiltersBar || !globalThis.document) return;
+  const doc = globalThis.document;
+  homeFiltersBar.replaceChildren();
+  if (sites.length === 0) {
+    homeFiltersBar.hidden = true;
+    return;
+  }
+  homeFiltersBar.hidden = false;
+
+  const makeChip = ({ kind, value, label, pressed }) => {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'filter-chip';
+    if (pressed) btn.classList.add('is-active');
+    btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+    btn.dataset.filterKind = kind;
+    btn.dataset.filterValue = value;
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      if (kind === 'status') {
+        homeFilters = { ...homeFilters, status: value };
+      } else if (kind === 'model-all') {
+        homeFilters = { ...homeFilters, model: 'all', segment: 'all' };
+      } else if (kind === 'model') {
+        homeFilters = { ...homeFilters, model: homeFilters.model === value ? 'all' : value };
+      } else if (kind === 'segment') {
+        homeFilters = { ...homeFilters, segment: homeFilters.segment === value ? 'all' : value };
+      }
+      renderSites(`${kind}:${value}`);
+    });
+    return btn;
+  };
+
+  const statusGroup = doc.createElement('div');
+  statusGroup.className = 'home-filter-group';
+  statusGroup.setAttribute('role', 'group');
+  statusGroup.setAttribute('aria-label', 'Filtrar por status');
+  for (const [value, label] of [
+    ['all', 'Todas'],
+    ['published', 'Publicada'],
+    ['draft', 'Rascunho']
+  ]) {
+    statusGroup.appendChild(makeChip({ kind: 'status', value, label, pressed: homeFilters.status === value }));
+  }
+
+  const divider = doc.createElement('span');
+  divider.className = 'home-filter-divider';
+  divider.setAttribute('aria-hidden', 'true');
+
+  const modelGroup = doc.createElement('div');
+  modelGroup.className = 'home-filter-group';
+  modelGroup.setAttribute('role', 'group');
+  modelGroup.setAttribute('aria-label', 'Filtrar por modelo ou segmento');
+  modelGroup.appendChild(makeChip({
+    kind: 'model-all',
+    value: 'all',
+    label: 'Todos',
+    pressed: homeFilters.model === 'all' && homeFilters.segment === 'all'
+  }));
+  for (const [value, label] of Object.entries(MODEL_LABELS)) {
+    modelGroup.appendChild(makeChip({
+      kind: 'model',
+      value,
+      label,
+      pressed: homeFilters.model === value
+    }));
+  }
+  for (const seg of collectSegmentsFromSites(viewSites)) {
+    modelGroup.appendChild(makeChip({
+      kind: 'segment',
+      value: seg.key,
+      label: seg.chipLabel,
+      pressed: homeFilters.segment === seg.key
+    }));
+  }
+
+  homeFiltersBar.append(statusGroup, divider, modelGroup);
+
+  if (focusKey) {
+    const [kind, value] = focusKey.split(':');
+    const target = homeFiltersBar.querySelector(`[data-filter-kind="${kind}"][data-filter-value="${value}"]`);
+    target?.focus?.();
+  }
+}
+
+function renderSites(focusFilterKey = null) {
   if (!sitesListContainer || !globalThis.document) return;
   sitesListContainer.replaceChildren();
   sitesViewFilterSlot?.replaceChildren();
+  if (homeClearFiltersBtn) homeClearFiltersBtn.hidden = true;
 
   if (sites.length === 0) {
-    setSitesStatus('Nenhuma vitrine ainda. Escolha um modelo acima para começar.');
+    if (homeFiltersBar) homeFiltersBar.hidden = true;
+    setSitesStatus('Nenhuma vitrine ainda. Toque no botão + para criar sua primeira vitrine.');
     return;
   }
 
@@ -1900,17 +2237,36 @@ function renderSites() {
   }
 
   const viewSites = sitesForCurrentView(sites);
+  renderHomeFiltersBar(viewSites, typeof focusFilterKey === 'string' ? focusFilterKey : null);
+
   if (viewSites.length === 0) {
     setSitesStatus(emptyViewMessage());
     return;
   }
 
-  const filtered = filterSitesForHome(viewSites, homeSearchQuery);
+  const enriched = viewSites.map((site) => {
+    const localContent = !isOnline ? readLocalDraftContent(site?.id) : null;
+    const rawCatalogType = site?.catalogType || localContent?.catalogType;
+    return rawCatalogType && rawCatalogType !== site?.catalogType
+      ? { ...site, catalogType: rawCatalogType }
+      : site;
+  });
+
+  const filtered = filterSitesForHome(enriched, homeSearchQuery, homeFilters);
+  const filtersActive = hasActiveHomeFilters(homeSearchQuery, homeFilters);
+
   if (filtered.length === 0) {
-    setSitesStatus(`Nenhuma vitrine encontrada para "${homeSearchQuery.trim()}".`);
+    const queryText = homeSearchQuery.trim();
+    setSitesStatus(
+      queryText
+        ? `Nenhuma vitrine encontrada para "${queryText}".`
+        : 'Nenhuma vitrine encontrada com os filtros selecionados.'
+    );
+    if (homeClearFiltersBtn) homeClearFiltersBtn.hidden = !filtersActive;
     return;
   }
-  setSitesStatus(homeSearchQuery.trim() ? `${filtered.length} vitrine(s) encontrada(s).` : '');
+
+  setSitesStatus(filtersActive ? `${filtered.length} vitrine(s) encontrada(s).` : '');
 
   for (const site of filtered) {
     sitesListContainer.appendChild(createSiteCard(site));
@@ -1928,8 +2284,14 @@ function roleLabel(role) {
 
 function createSiteCard(site) {
   const doc = globalThis.document;
+  const { catalogType, palette, coverUrl } = resolveSiteCardMeta(site);
+  const statusInfo = getSiteStatusInfo(site);
+  const published = isSitePublished(site);
+
   const item = doc.createElement('li');
   item.className = 'vitrine-card';
+  item.dataset.catalogModel = catalogType;
+  if (palette) item.dataset.palette = palette;
 
   const link = doc.createElement('a');
   link.className = 'vitrine-card-link';
@@ -1937,9 +2299,32 @@ function createSiteCard(site) {
   link.setAttribute('aria-label', `Abrir a vitrine ${site.name}`);
 
   const cover = doc.createElement('span');
-  cover.className = `vitrine-card-cover template-thumb thumb-${catalogTypeOfSite(site)}`;
+  cover.className = 'vitrine-card-cover';
   cover.setAttribute('aria-hidden', 'true');
-  for (let i = 0; i < 3; i += 1) cover.appendChild(doc.createElement('span'));
+
+  const fallback = doc.createElement('span');
+  fallback.className = 'vitrine-card-fallback';
+  const monogram = doc.createElement('span');
+  monogram.className = 'vitrine-card-monogram';
+  monogram.textContent = getAvatarInitials(site.name);
+  fallback.appendChild(monogram);
+
+  if (coverUrl) {
+    const img = doc.createElement('img');
+    img.className = 'vitrine-card-thumb';
+    img.src = coverUrl;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    fallback.hidden = true;
+    img.addEventListener('error', () => {
+      img.hidden = true;
+      fallback.hidden = false;
+    });
+    cover.append(img, fallback);
+  } else {
+    cover.appendChild(fallback);
+  }
 
   const body = doc.createElement('span');
   body.className = 'vitrine-card-body';
@@ -1955,14 +2340,15 @@ function createSiteCard(site) {
   const meta = doc.createElement('span');
   meta.className = 'vitrine-card-meta';
 
-  const published = isSitePublished(site);
-  const status = doc.createElement('span');
-  status.className = `status-pill ${published ? 'is-published' : 'is-draft'}`;
-  status.textContent = published ? 'Publicada' : 'Rascunho';
-  meta.appendChild(status);
+  const modelTag = doc.createElement('span');
+  modelTag.className = 'vitrine-card-model';
+  modelTag.textContent = MODEL_LABELS[catalogType] || 'Produtos';
+  meta.appendChild(modelTag);
 
-  const lifecycleBadge = siteStatusBadge(site);
-  if (lifecycleBadge) meta.appendChild(lifecycleBadge);
+  if (site.archivedAt) {
+    const lifecycleBadge = siteStatusBadge(site);
+    if (lifecycleBadge) meta.appendChild(lifecycleBadge);
+  }
 
   if (site.role && site.role !== 'owner') {
     const shared = doc.createElement('span');
@@ -1978,6 +2364,37 @@ function createSiteCard(site) {
 
   body.append(title, address, meta);
   link.append(cover, body);
+
+  const statusBadge = doc.createElement('button');
+  statusBadge.type = 'button';
+  statusBadge.className = `vitrine-card-status ${statusInfo.className}`;
+  statusBadge.setAttribute('aria-label', `Status: ${statusInfo.label}`);
+  statusBadge.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const willOpen = !statusBadge.classList.contains('is-tooltip-open');
+    closeStatusTooltips(statusBadge);
+    statusBadge.classList.toggle('is-tooltip-open', willOpen);
+  });
+
+  const statusChip = doc.createElement('span');
+  statusChip.className = 'status-chip';
+
+  const statusDot = doc.createElement('span');
+  statusDot.className = 'status-dot';
+  statusDot.setAttribute('aria-hidden', 'true');
+
+  const statusText = doc.createElement('span');
+  statusText.className = 'status-text';
+  statusText.textContent = statusInfo.label;
+
+  const statusTooltip = doc.createElement('span');
+  statusTooltip.className = 'status-tooltip';
+  statusTooltip.setAttribute('role', 'tooltip');
+  statusTooltip.textContent = statusInfo.label;
+
+  statusChip.append(statusDot, statusText);
+  statusBadge.append(statusChip, statusTooltip);
 
   const menuAnchor = doc.createElement('div');
   menuAnchor.className = 'menu-anchor vitrine-card-menu';
@@ -2037,7 +2454,7 @@ function createSiteCard(site) {
   menuAnchor.append(menuBtn, menu);
   bindMenu(menuBtn, menu);
 
-  item.append(link, menuAnchor);
+  item.append(link, statusBadge, menuAnchor);
   return item;
 }
 

@@ -118,6 +118,7 @@ import {
   INVITATION_PAGE_PATH, createMemoryTeamInvitations, createRestTeamInvitations, handleInvitationPage,
   handleInvitationRoutes, purgeExpiredInvitations
 } from '../src/team-invitations.mjs';
+import { buildSiteCardSummary } from '../src/site-card-summary.mjs';
 
 const TEMPLATE_CODE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/;
 const MEMBER_ROLES = ['admin', 'editor', 'viewer'];
@@ -141,7 +142,7 @@ export const STRICT_CSP_HEADER =
 export const COMPLIANCE_CSP_HEADER =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 export const PORTAL_CSP_HEADER =
-  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com; font-src 'self'; connect-src 'self' ${SUPABASE_PUBLIC_PROJECT_URL}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com ${SUPABASE_PUBLIC_PROJECT_URL}; font-src 'self'; connect-src 'self' ${SUPABASE_PUBLIC_PROJECT_URL}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
 export const PORTAL_STORAGE_CSP_HEADER =
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' ${SUPABASE_PUBLIC_PROJECT_URL} data: blob:; font-src 'self'; connect-src 'self' ${SUPABASE_PUBLIC_PROJECT_URL}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`;
 export const STOREFRONT_STORAGE_CSP_HEADER =
@@ -1514,7 +1515,21 @@ export function createMemoryStore(initial = DEFAULT_MEMORY_SEED) {
       for (const site of sites.values()) {
         const role = getRoleForSite(site, userId);
         if (role) {
-          result.push({ ...formatSiteSummary(site, role), publishedAt: memoryPublishedAt(site) });
+          const publication = publicationsBySlug.get(site.slug);
+          const ownPublication =
+            publication && (!publication.siteId || publication.siteId === site.id)
+              ? publication
+              : null;
+          const draft = drafts.get(site.id);
+          result.push({
+            ...formatSiteSummary(site, role),
+            publishedAt: memoryPublishedAt(site),
+            ...buildSiteCardSummary({
+              site,
+              draftContent: draft?.content,
+              publicationMenu: ownPublication?.menu
+            })
+          });
         }
       }
       return result;
@@ -2637,7 +2652,7 @@ export function createSupabaseRestStore({ supabaseUrl, supabaseAnonKey, fetch: c
 
     async listSites(userId, { token } = {}) {
       const response = await fetchImpl(
-        `${baseUrl}/rest/v1/sites?select=id,owner_user_id,slug,name,storefront_type,template,created_at,updated_at,paused_at,archived_at,site_memberships(user_id,role),publications(published_at)&order=created_at.asc`,
+        `${baseUrl}/rest/v1/sites?select=id,owner_user_id,slug,name,storefront_type,template,created_at,updated_at,paused_at,archived_at,site_memberships(user_id,role),drafts(content),publications(published_at,menu)&order=created_at.asc`,
         {
           method: 'GET',
           headers: authHeaders(token)
@@ -2648,8 +2663,9 @@ export function createSupabaseRestStore({ supabaseUrl, supabaseAnonKey, fetch: c
       }
       const rows = await response.json();
       return rows.map(row => {
-        // publications.site_id é a chave primária: o PostgREST embute objeto (ou array em versões antigas).
+        // publications.site_id e drafts.site_id são chaves primárias: o PostgREST embute objeto (ou array em versões antigas).
         const publication = Array.isArray(row.publications) ? row.publications[0] : row.publications;
+        const draft = Array.isArray(row.drafts) ? row.drafts[0] : row.drafts;
         return {
           id: row.id,
           slug: row.slug,
@@ -2660,7 +2676,12 @@ export function createSupabaseRestStore({ supabaseUrl, supabaseAnonKey, fetch: c
             row.site_memberships?.find(member => member.user_id === userId)?.role ?? 'collaborator',
           updatedAt: row.updated_at ?? row.created_at,
           ...siteLifecycleFields(row),
-          publishedAt: typeof publication?.published_at === 'string' ? publication.published_at : null
+          publishedAt: typeof publication?.published_at === 'string' ? publication.published_at : null,
+          ...buildSiteCardSummary({
+            site: row,
+            draftContent: draft?.content,
+            publicationMenu: publication?.menu
+          })
         };
       });
     },

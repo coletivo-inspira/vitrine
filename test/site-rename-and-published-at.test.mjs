@@ -148,7 +148,7 @@ test('caminho Supabase: lista embute publications(published_at) e o PATCH usa o 
   const sites = (await (await send('/api/sites', { user: 'owner' })).json()).sites;
   assert.deepEqual(sites.map((site) => site.publishedAt), ['2026-11-20T15:00:00Z', null, '2026-11-21T15:00:00Z']);
   assert.ok(sites.every((site) => !('publications' in site)));
-  assert.match(calls.find((entry) => entry.path === '/rest/v1/sites').search, /publications\(published_at\)/);
+  assert.match(calls.find((entry) => entry.path === '/rest/v1/sites').search, /publications\(published_at,menu\)/);
 
   const detail = await (await send(`/api/sites/${siteAId}`, { user: 'viewer' })).json();
   assert.equal(detail.site.publishedAt, '2026-11-20T15:00:00Z');
