@@ -32,6 +32,7 @@ import {
   createCatalogFilterToolbar,
   createCategoryActionsMenu,
   filterCatalogCategories,
+  retainVisibleSelection,
   hasActiveCatalogFilters
 } from './catalog-bulk-controls.mjs';
 import { mountTeamPanel } from './team-panel.mjs';
@@ -1807,6 +1808,7 @@ function createCategorySection(category, catIndex, total, { dragDisabled = false
       const ids = (category.items || []).map((item) => item.id);
       if (ids.length === 0) return;
       catalogSelectionMode = true;
+      catalogFilters = { ...DEFAULT_CATALOG_FILTERS };
       activeEditingItemId = null;
       ids.forEach((id) => selectedItemIds.add(id));
       lastSelectedItemId = ids[ids.length - 1];
@@ -1864,16 +1866,6 @@ function renderItems() {
   const isQuote = currentDraft.content.catalogType === 'quote';
   const isBooking = currentDraft.content.catalogType === 'booking';
 
-  // Remove da seleção itens que não existem mais no rascunho.
-  const allItemIds = new Set();
-  categories.forEach((cat) => (cat.items || []).forEach((item) => allItemIds.add(item.id)));
-  for (const id of Array.from(selectedItemIds)) {
-    if (!allItemIds.has(id)) selectedItemIds.delete(id);
-  }
-  if (lastSelectedItemId && !allItemIds.has(lastSelectedItemId)) {
-    lastSelectedItemId = null;
-  }
-
   const toolbarAddMenuWrapper = document.querySelector('.toolbar-menu-wrapper');
   const toolbarAddBtnEl = document.getElementById('toolbar-add-item');
   if (toolbarAddMenuWrapper) {
@@ -1897,6 +1889,8 @@ function renderItems() {
 
   const { entries, totalItems, visibleItems, hasFilters } = filterCatalogCategories(categories, catalogFilters);
   const visibleItemIds = entries.flatMap((entry) => entry.items.map(({ item }) => item.id));
+  // Nenhuma ação em lote deve atingir itens fora do resultado atual.
+  lastSelectedItemId = retainVisibleSelection(selectedItemIds, lastSelectedItemId, visibleItemIds);
   const dragDisabled = isCatalogDragDisabled();
 
   // Keep catalog navigation independent of the public welcome message.

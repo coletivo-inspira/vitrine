@@ -1,7 +1,17 @@
 import {
   applyItemVisibilityState,
+  isItemSoon,
   itemVisibilityState
 } from '../assets/item-availability.mjs';
+
+export function retainVisibleSelection(selectedIds, anchorId, visibleItemIds) {
+  if (!selectedIds.size && !anchorId) return null;
+  const visible = new Set(visibleItemIds);
+  for (const id of selectedIds) {
+    if (!visible.has(id)) selectedIds.delete(id);
+  }
+  return visible.has(anchorId) ? anchorId : null;
+}
 
 export const DEFAULT_CATALOG_FILTERS = Object.freeze({
   visibility: 'all',
@@ -51,8 +61,8 @@ export function itemMatchesCatalogFilters(item, filters = DEFAULT_CATALOG_FILTER
   if (photo === 'without-photo' && hasPhoto) return false;
 
   const availability = filters.availability || 'all';
-  if (availability === 'available' && state !== 'available') return false;
-  if (availability === 'soon' && state !== 'soon') return false;
+  if (availability === 'available' && isItemSoon(item)) return false;
+  if (availability === 'soon' && !isItemSoon(item)) return false;
 
   return true;
 }
