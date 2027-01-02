@@ -18,6 +18,16 @@ export function parseIfoodStore(value) {
   return { url: url.origin + parts.slice(0, 4).join('/') + '/' + merchantId, merchantId };
 }
 
+// Só extrair um endereço inequívoco. Nunca seguir links curtos ou redirecionamentos.
+export function sharedIfoodStore(text) {
+  const urls = text.match(/https?:\/\/\S+/gi) ?? [];
+  if (urls.length !== 1) return null;
+  const candidate = urls[0].replace(/[.,!;)\]]+$/, '');
+  const before = text.slice(0, text.indexOf(urls[0]));
+  if (before && !/[\s(]$/.test(before)) return null;
+  return parseIfoodStore(candidate);
+}
+
 export function prepareIfoodLink(content, value) {
   const store = parseIfoodStore(value);
   if (!store) return null;
@@ -101,6 +111,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
         open.rel = 'noopener noreferrer';
         open.target = '_blank';
         open.textContent = saved ? 'Abrir perfil da loja ↗' : 'Encontrar minha loja no iFood ↗';
+        open.className = 'button button-secondary button-pill';
         step.append(open);
       }
       return step;
@@ -176,6 +187,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     link.setCustomValidity(error ? 'Confira o link e o identificador da loja.' : '');
     connect.hidden = !saved || !isOnline();
     field('ifood-login').hidden = isOnline() && !!saved;
+    field('ifood-find').hidden = Boolean(valid);
     profile.hidden = !valid;
     if (valid) profile.href = url;
     else profile.removeAttribute('href');
@@ -185,8 +197,8 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     fetchButton.hidden = !saved || !isOnline();
     fetchButton.disabled = false;
     field('ifood-check').textContent = valid
-      ? (saved ? 'Loja salva. ' : 'Formato válido. Confira o perfil. ') + 'ID da loja: ' + valid.merchantId
-      : (error ? 'Link inválido. ' : '') + 'Use https://www.ifood.com.br/delivery/cidade-uf/nome-da-loja/ID. O ID tem 32 caracteres hexadecimais em grupos de 8-4-4-4-12.';
+      ? (saved ? 'Loja salva.' : 'Link reconhecido. Confira se é a loja certa antes de confirmar.')
+      : (error ? 'Não reconhecemos a loja. Abra o perfil no navegador e copie o endereço completo com /delivery/.' : '');
     result.textContent = !isOnline()
       ? 'Nesta prévia local, abra o perfil para conferir a loja. A busca automática exige o painel online com o iFood conectado. Para importar sem conexão, escolha “Página salva do iFood” acima.'
       : 'A busca usa a conta do iFood conectada à vitrine. Você poderá revisar os itens antes de aplicar.';
@@ -246,6 +258,13 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     source.value = 'ifood-html';
     reset();
     device.focus();
+  });
+  link.addEventListener('paste', event => {
+    const store = sharedIfoodStore(event.clipboardData?.getData('text/plain') || '');
+    if (!store) return;
+    event.preventDefault();
+    link.value = store.url;
+    link.dispatchEvent(new Event('input', { bubbles: true }));
   });
   link.addEventListener('input', () => {
     clearAuth();

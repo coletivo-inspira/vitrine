@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareIfoodLink, previewIfoodItems } from '../web/portal/import-guide.mjs';
+import { sharedIfoodStore, prepareIfoodLink, previewIfoodItems } from '../web/portal/import-guide.mjs';
 import { parseImportCatalogCSV } from '../web/portal/csv-catalog.js';
 import { readFileSync } from 'node:fs';
 
@@ -121,4 +121,21 @@ test('Novas planilhas-modelo existem com BOM UTF-8 e cabeçalho válido', () => 
     assert.deepEqual(parsed.errors, [], name + ' sem erros');
     assert.ok(parsed.validRows.length >= 2, name + ' exemplos');
   }
+});
+
+test('iFood aceita compartilhamento com texto e descarta rastreamento sem abrir URLs ambíguas', () => {
+  const url = 'https://www.ifood.com.br/delivery/bh-mg/loja/8f67d3bb-0d15-45b0-88c3-67c68183ad29';
+  assert.equal(sharedIfoodStore('Olha essa loja!\n' + url + '?utm_source=share\nConfira!').url, url);
+  assert.equal(sharedIfoodStore(url).url, url);
+  for (const bad of [url + ' ' + url, url.replace('.br/', '.br.exemplo.com/'), 'https://evil.org/?next=' + url,
+    'https://www.ifood.com.br/', 'http://ifood.com.br/loja', 'sem link']) {
+    assert.equal(sharedIfoodStore(bad), null);
+  }
+});
+
+test('atalho público do iFood vem antes do campo e mantém a Vitrine aberta', () => {
+  const html = readFileSync(new URL('../web/portal/index.html', import.meta.url), 'utf8');
+  const guide = html.slice(html.indexOf('id="ifood-guide"'), html.indexOf('id="ifood-store-url"'));
+  assert.ok(guide.includes('href="https://www.ifood.com.br/" target="_blank" rel="noopener noreferrer"'));
+  assert.match(guide, /Compartilhar → Copiar link/);
 });

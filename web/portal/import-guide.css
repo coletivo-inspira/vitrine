@@ -62,3 +62,15 @@
 }
 #toolbar-add-item-menu { max-height: calc(100dvh - 120px); overflow-y: auto; }
 #toolbar-add-item-menu [hidden] { display: none; }
+
+#import-guide #ifood-find:not([hidden]) { display: grid; gap: 8px; min-width: 0; }
+#import-guide :is(#ifood-find, #ifood-steps) a.button {
+  min-height: 48px;
+  white-space: normal;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+}
+#ifood-steps a.button { margin-top: 8px; }
+#import-guide #ifood-store-url { font-size: 16px; }
+#import-guide #ifood-check:empty { display: none; }

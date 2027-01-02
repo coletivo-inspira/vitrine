@@ -936,9 +936,13 @@
                     </details>
                   </div>
                   <div id="ifood-guide" hidden>
-                    <h4>Confirme a loja</h4>
+                    <h4>Importar cardápio do iFood</h4>
+                    <div id="ifood-find">
+                      <a class="button button-secondary button-pill" href="https://www.ifood.com.br/" target="_blank" rel="noopener noreferrer">Abrir iFood e buscar loja ↗</a>
+                      <p id="ifood-hint">Abra a loja e toque em Compartilhar → Copiar link. Volte aqui e cole o link ou a mensagem inteira. No navegador, copie o endereço da loja.</p>
+                    </div>
                     <label for="ifood-store-url">Link da loja no iFood</label>
-                    <input class="item-input" id="ifood-store-url" type="url" placeholder="https://www.ifood.com.br/delivery/…" aria-describedby="ifood-check">
+                    <input class="item-input" id="ifood-store-url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="Cole o link da loja" aria-describedby="ifood-hint ifood-check">
                     <p id="ifood-check" role="status"></p>
                     <button type="button" id="ifood-save" class="button button-small button-secondary button-pill" disabled>Confirmar e salvar loja</button>
                     <a id="ifood-profile" target="_blank" rel="noopener noreferrer" hidden>Abrir perfil público no iFood ↗</a>
