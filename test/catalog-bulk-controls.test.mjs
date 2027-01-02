@@ -11,6 +11,7 @@ import {
   createCatalogFilterToolbar,
   createCategoryActionsMenu,
   filterCatalogCategories,
+  retainVisibleSelection,
   hasActiveCatalogFilters,
   itemHasPhoto,
   itemMatchesCatalogFilters
@@ -80,6 +81,31 @@ test('filtros combináveis filtram por visibilidade, foto e disponibilidade e oc
   assert.equal(itemHasPhoto({ imageUrl: ' https://img.test/a.webp ' }), true);
   assert.equal(itemHasPhoto({ imageUrl: '   ' }), false);
   assert.equal(itemMatchesCatalogFilters(categories[0].items[1], { visibility: 'visible', photo: 'with-photo', availability: 'available' }), true);
+});
+
+test('reexibir ocultos filtrados por foto e disponibilidade preserva o selo e os demais itens', () => {
+  const categories = sampleCategories();
+  applyCategoryVisibility(categories[0], 'hidden');
+  const filters = { visibility: 'hidden', photo: 'with-photo', availability: 'soon' };
+  const { entries } = filterCatalogCategories(categories, filters);
+  const ids = entries.flatMap(entry => entry.items.map(({ item }) => item.id));
+  assert.deepEqual(ids, ['i3']);
+  assert.equal(applyBulkVisibility(categories, ids, 'visible').changedCount, 1);
+  assert.equal(filterCatalogCategories(categories, filters).visibleItems, 0);
+  assert.equal(categories[0].items[2].availability, 'soon');
+  assert.equal(filterCatalogCategories(categories, { ...filters, availability: 'available' }).visibleItems, 1);
+  assert.equal(filterCatalogCategories(categories, { visibility: 'hidden' }).visibleItems, 3);
+});
+
+test('trocar filtros protege itens fora do resultado e descarta a âncora de Shift oculta', () => {
+  const categories = sampleCategories();
+  const selected = new Set(['i1', 'i2', 'i4']);
+  const { entries } = filterCatalogCategories(categories, { visibility: 'hidden' });
+  const ids = entries.flatMap(entry => entry.items.map(({ item }) => item.id));
+  assert.equal(retainVisibleSelection(selected, 'i2', ids), null);
+  assert.equal(retainVisibleSelection(selected, 'i4', ids), 'i4');
+  assert.equal(applyBulkDelete(categories, selected).deletedCount, 2);
+  assert.deepEqual(categories[0].items.map(item => item.id), ['i2', 'i3']);
 });
 
 test('computeRangeSelection calcula intervalo em ambas as direções para Shift + Clique', () => {
