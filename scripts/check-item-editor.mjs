@@ -8,7 +8,7 @@ import { join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 async function exerciseEditor() {
-  const { loadEditor } = await import('./editor.js');
+  const { loadEditor, showEditorTab } = await import('./editor.js');
   const site = { id: 'test', slug: 'test', name: 'Exemplo', role: 'owner' };
   const category = { id: 'a', name: 'Produtos', items: [{ id: 'b', name: 'Livro', priceCents: 500 }] };
   localStorage.setItem('vitrine_local_draft_test', JSON.stringify({ content: { categories: [category] } }));
@@ -43,8 +43,14 @@ async function exerciseEditor() {
   plus.click();
   const menu = find('#toolbar-add-item-menu');
   const box = menu.getBoundingClientRect();
-  check(box.height > 0 && box.top > 0 && box.bottom < plus.getBoundingClientRect().top,
-    'Menu de tipos acima da barra inferior');
+  const trigger = plus.getBoundingClientRect();
+  check(box.height > 0 && box.top >= 0 && box.bottom <= innerHeight &&
+    box.left >= 0 && box.right <= innerWidth, 'Menu de tipos dentro da tela');
+  if (matchMedia('(max-width: 1100px)').matches) {
+    check(box.bottom < trigger.top, 'Menu de tipos acima da barra inferior');
+  } else {
+    check(box.right < trigger.left, 'Menu de tipos ao lado da barra lateral');
+  }
   menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   check(menu.hidden, 'Escape fecha o menu de tipos');
   plus.click();
@@ -198,6 +204,25 @@ async function exerciseEditor() {
   handle.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowUp'}));
   check(groups()[0].querySelectorAll('.item-block').length === 3 &&
     !groups()[1].querySelector('.item-block'), 'Mover entre categorias');
+  const jump = find('.category-jump');
+  check(jump.options[3].text === 'Arte', 'Atalho acompanha o nome da categoria');
+  fire(jump, jump.options[3].value, 'change');
+  check(document.activeElement === groups()[2].querySelector('.category-title-input'), 'Atalho leva o foco à categoria');
+
+  showEditorTab('config', 'atendimento');
+  const service = find('#config-atendimento');
+  check(service.open && !find('#config-pedido').open, 'Abrir somente a primeira seção');
+  service.querySelector('summary').click();
+  showEditorTab('config', 'midia');
+  check(find('#config-itens').open, 'Exibir componentes dos itens');
+  showEditorTab('config', 'atendimento');
+  check(!service.open, 'Preservar seção recolhida ao voltar');
+  find('#topic-atendimento').dispatchEvent(new KeyboardEvent('keydown', {
+    key: matchMedia('(min-width: 960px)').matches ? 'ArrowDown' : 'ArrowRight', bubbles: true
+  }));
+  check(!find('#settings-entrega').hidden, 'Navegar entre tópicos pelo teclado');
+  showEditorTab('pedidos');
+  check(!find('#panel-pedidos').hidden && find('#panel-config').hidden, 'Abrir pedidos');
 }
 
 const root = resolve('dist');

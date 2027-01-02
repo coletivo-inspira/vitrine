@@ -38,6 +38,7 @@
   <link rel="stylesheet" href="./sponsor-impact.css">
   <link rel="stylesheet" href="./team-panel.css">
   <link rel="stylesheet" href="./palette-picker.css">
+  <link rel="stylesheet" href="./editor-workspace.css">
 </head>
 <body>
   <a class="skip-link" href="#conteudo-portal">Pular para o conteúdo</a>
@@ -1063,6 +1064,7 @@
           <div id="panel-pedidos" class="vitrine-panel panel-narrow" role="tabpanel" aria-labelledby="tab-pedidos" tabindex="-1" hidden>
             <section id="dispatch-panel" class="portal-card dispatch-card" aria-labelledby="dispatch-title"></section>
             <div class="portal-card insights-summary-card">
+              <h2 class="performance-title">Desempenho da vitrine</h2>
               <div class="insights-summary-top">
                 <ul id="insights-highlights-list" class="insights-highlights-list" aria-live="polite">
                   <li>Carregando destaques do período...</li>
@@ -1155,11 +1157,11 @@
           <!-- ABA: Configurações -->
           <div id="panel-config" class="vitrine-panel panel-narrow" role="tabpanel" aria-labelledby="tab-config" tabindex="-1" hidden>
             <div class="settings-tabs" role="tablist" aria-label="Tópicos de configurações" hidden>
-              <button type="button" role="tab" id="topic-atendimento" aria-controls="settings-atendimento" data-topic="atendimento">Atendimento e pedidos</button>
-              <button type="button" role="tab" id="topic-entrega" aria-controls="settings-entrega" data-topic="entrega">Entrega e local</button>
-              <button type="button" role="tab" id="topic-canais" aria-controls="settings-canais" data-topic="canais">Divulgação e canais</button>
-              <button type="button" role="tab" id="topic-midia" aria-controls="settings-midia" data-topic="midia">Vitrine e mídia</button>
-              <button type="button" role="tab" id="topic-acesso" aria-controls="settings-acesso" data-topic="acesso">Domínio e acesso</button>
+              <button type="button" role="tab" id="topic-atendimento" aria-controls="settings-atendimento" data-topic="atendimento"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z M8 8h8M8 12h5"/></svg>Atendimento e pedidos</button>
+              <button type="button" role="tab" id="topic-entrega" aria-controls="settings-entrega" data-topic="entrega"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Entrega e local</button>
+              <button type="button" role="tab" id="topic-canais" aria-controls="settings-canais" data-topic="canais"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h5l12-5v16L8 15H3z M8 9v6l2 6H6l-2-6"/></svg>Divulgação e canais</button>
+              <button type="button" role="tab" id="topic-midia" aria-controls="settings-midia" data-topic="midia"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3z M3 16l6-6 6 6 3-3 3 3 M16 8h.1"/></svg>Vitrine e mídia</button>
+              <button type="button" role="tab" id="topic-acesso" aria-controls="settings-acesso" data-topic="acesso"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 15v2"/></svg>Domínio e acesso</button>
             </div>
             <div role="tabpanel" id="settings-atendimento" aria-labelledby="topic-atendimento" class="settings-panel" tabindex="0">
             <details id="config-atendimento" class="config-section portal-card">

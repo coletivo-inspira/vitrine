@@ -1681,6 +1681,8 @@ function createCategorySection(category, catIndex, total) {
   });
   titleInput.addEventListener('input', () => {
     category.name = titleInput.value;
+    const option = itemsContainer.querySelector('.category-jump')?.options[catIndex + 1];
+    if (option) option.text = category.name || 'Categoria ' + (catIndex + 1);
     updateDraftAndPreview();
   });
 
@@ -1779,19 +1781,35 @@ function renderItems() {
 
   const totalItems = categories.reduce((sum, cat) => sum + (cat.items?.length || 0), 0);
 
-  // Google Forms-style header card (storefront title and short description)
+  // Keep catalog navigation independent of the public welcome message.
   const formHeaderCard = document.createElement('div');
   formHeaderCard.className = 'google-forms-header-card';
   const formTitle = document.createElement('h2');
   formTitle.className = 'forms-header-title';
-  formTitle.textContent = currentDraft.content.businessName || currentSite?.name || 'Minha Vitrine';
+  formTitle.textContent = isBooking ? 'Serviços' : 'Itens da vitrine';
   const formSubtitle = document.createElement('p');
   formSubtitle.className = 'forms-header-subtitle';
   formSubtitle.textContent =
-    currentDraft.content.messages?.welcomeText ||
     `${categories.length} ${categories.length === 1 ? 'categoria' : 'categorias'} · ${totalItems} ${totalItems === 1 ? 'item' : 'itens'} na vitrine`;
   formHeaderCard.appendChild(formTitle);
   formHeaderCard.appendChild(formSubtitle);
+  if (categories.length > 1) {
+    const jump = document.createElement('select');
+    jump.className = 'select-styled category-jump';
+    jump.setAttribute('aria-label', 'Ir para categoria');
+    jump.add(new Option('Ir para categoria', ''));
+    categories.forEach((category, index) => {
+      jump.add(new Option(category.name || 'Categoria ' + (index + 1), category.id));
+    });
+    jump.addEventListener('change', () => {
+      if (!jump.value) return;
+      const field = document.getElementById('cat-input-' + jump.value);
+      field?.scrollIntoView({ block: 'center' });
+      field?.focus({ preventScroll: true });
+      jump.selectedIndex = 0;
+    });
+    formHeaderCard.append(jump);
+  }
   if (!totalItems) {
     const start = sectionButton(isBooking ? 'Importar serviços' : 'Importar produtos', '', () => openDialog(importGuide, start));
     start.classList.add('first-import');
