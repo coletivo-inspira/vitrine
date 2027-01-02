@@ -18,6 +18,16 @@ export function parseIfoodStore(value) {
   return { url: url.origin + parts.slice(0, 4).join('/') + '/' + merchantId, merchantId };
 }
 
+// Só extrair um endereço inequívoco. Nunca seguir links curtos ou redirecionamentos.
+export function sharedIfoodStore(text) {
+  const urls = text.match(/https?:\/\/\S+/gi) ?? [];
+  if (urls.length !== 1) return null;
+  const candidate = urls[0].replace(/[.,!;)\]]+$/, '');
+  const before = text.slice(0, text.indexOf(urls[0]));
+  if (before && !/[\s(]$/.test(before)) return null;
+  return parseIfoodStore(candidate);
+}
+
 export function prepareIfoodLink(content, value) {
   const store = parseIfoodStore(value);
   if (!store) return null;
@@ -34,6 +44,11 @@ export function previewIfoodItems(content, text) {
   const candidate = applyAssistedImportToDraft(content, diff, { applyAllNew: true, applyAllUpdated: true });
   const count = diff.entries.filter(row => ['new', 'updated'].includes(row.status)).length;
   return { candidate, count, entries: diff.entries, errors: parsed.errors.map(error => error.message) };
+}
+
+export function integrationUnavailable(error) {
+  return error?.code === 'INTEGRATION_UNAVAILABLE' ||
+    error?.message === 'As integrações externas não estão disponíveis neste ambiente.';
 }
 
 export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnline, uploadPhoto, fetchMenu, authorize }) {
@@ -90,8 +105,27 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
   const device = field('ifood-device');
   let guideUrl;
   device.value = deviceForGuide(navigator);
+  const copyStore = field('ifood-copy-store');
+  const copyResult = field('ifood-copy-result');
+  const useFile = field('ifood-use-file');
+  useFile.addEventListener('click', () => {
+    source.value = 'ifood-file';
+    reset();
+    file.focus();
+  });
   function showInstructions() {
     const saved = guideUrl || parseIfoodStore(readDeliveryPlatformEntry(getContent().deliveryPlatforms?.ifood).storeUrl);
+    copyResult.textContent = '';
+    copyStore.hidden = device.value !== 'ios' || !saved;
+    copyStore.onclick = async () => {
+      if (!saved) return;
+      try {
+        await navigator.clipboard.writeText(saved.url);
+        copyResult.textContent = 'Link copiado. Abra o Safari e cole na barra de endereços.';
+      } catch {
+        copyResult.textContent = 'Toque e segure “Abrir perfil da loja” e escolha Copiar Link.';
+      }
+    };
     const steps = pageInstructions(device.value).map((instruction, index) => {
       const step = document.createElement('li');
       step.textContent = instruction;
@@ -101,6 +135,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
         open.rel = 'noopener noreferrer';
         open.target = '_blank';
         open.textContent = saved ? 'Abrir perfil da loja ↗' : 'Encontrar minha loja no iFood ↗';
+        open.className = 'button button-secondary button-pill';
         step.append(open);
       }
       return step;
@@ -124,6 +159,14 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     connect.disabled = complete.disabled = false;
   }
 
+  function showIntegrationUnavailable() {
+    connect.hidden = true;
+    useFile.hidden = false;
+    result.textContent = 'Loja salva. A busca automática está indisponível neste ambiente. Use uma exportação do iFood ou uma página salva. O link sozinho não importa os itens.';
+    result.tabIndex = -1;
+    result.focus();
+  }
+
   async function authenticate(finishing) {
     const store = parseIfoodStore(link.value);
     if (!store || !isOnline() || !isIfood()) return;
@@ -134,6 +177,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     clearPreview();
     const token = version;
     connect.disabled = complete.disabled = fetchButton.disabled = true;
+    useFile.hidden = true;
     result.textContent = 'Aguardando o iFood…';
     try {
       const body = { merchantId: store.merchantId, storeUrl: store.url };
@@ -158,8 +202,12 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     } catch (error) {
       if (token !== version) return;
       clearAuth();
-      connect.hidden = false;
-      result.textContent = error.message;
+      if (integrationUnavailable(error)) {
+        showIntegrationUnavailable();
+      } else {
+        connect.hidden = false;
+        result.textContent = error.message;
+      }
     } finally {
       if (token === version) connect.disabled = complete.disabled = fetchButton.disabled = false;
     }
@@ -168,6 +216,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
   complete.addEventListener('click', () => authenticate(true));
 
   function checkLink() {
+    useFile.hidden = true;
     const valid = parseIfoodStore(link.value);
     const url = valid?.url;
     const saved = valid && url === parseIfoodStore(readDeliveryPlatformEntry(getContent().deliveryPlatforms?.ifood).storeUrl)?.url;
@@ -176,6 +225,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     link.setCustomValidity(error ? 'Confira o link e o identificador da loja.' : '');
     connect.hidden = !saved || !isOnline();
     field('ifood-login').hidden = isOnline() && !!saved;
+    field('ifood-find').hidden = Boolean(valid);
     profile.hidden = !valid;
     if (valid) profile.href = url;
     else profile.removeAttribute('href');
@@ -185,8 +235,8 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     fetchButton.hidden = !saved || !isOnline();
     fetchButton.disabled = false;
     field('ifood-check').textContent = valid
-      ? (saved ? 'Loja salva. ' : 'Formato válido. Confira o perfil. ') + 'ID da loja: ' + valid.merchantId
-      : (error ? 'Link inválido. ' : '') + 'Use https://www.ifood.com.br/delivery/cidade-uf/nome-da-loja/ID. O ID tem 32 caracteres hexadecimais em grupos de 8-4-4-4-12.';
+      ? (saved ? 'Loja salva.' : 'Link reconhecido. Confira se é a loja certa antes de confirmar.')
+      : (error ? 'Não reconhecemos a loja. Abra o perfil no navegador e copie o endereço completo com /delivery/.' : '');
     result.textContent = !isOnline()
       ? 'Nesta prévia local, abra o perfil para conferir a loja. A busca automática exige o painel online com o iFood conectado. Para importar sem conexão, escolha “Página salva do iFood” acima.'
       : 'A busca usa a conta do iFood conectada à vitrine. Você poderá revisar os itens antes de aplicar.';
@@ -197,6 +247,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     clearPreview();
     file.value = '';
     paste.value = '';
+    field('ifood-paste').open = false;
     field('ifood-page-help').hidden = field('ifood-paste').hidden = !html();
     change.textContent = html() ? 'Trocar página' : 'Trocar arquivo';
     if (html()) showInstructions();
@@ -220,6 +271,8 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     const token = version;
     const { merchantId } = parseIfoodStore(profile.href);
     fetchButton.disabled = true;
+    connect.hidden = false;
+    useFile.hidden = true;
     result.textContent = 'Buscando os itens da loja conectada…';
     try {
       const data = await fetchMenu(merchantId);
@@ -230,8 +283,13 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
       result.textContent = 'Consulta concluída. Confira os itens abaixo.';
       field('import-review').focus();
     } catch (error) {
-      if (token === version) result.textContent = (error.message || 'Não foi possível buscar os itens.') +
-        ' Confira a integração em Configurações ou escolha “Arquivo do iFood”.';
+      if (token !== version) return;
+      if (integrationUnavailable(error)) {
+        showIntegrationUnavailable();
+      } else {
+        result.textContent = (error.message || 'Não foi possível buscar os itens.') +
+          ' Confira a integração em Configurações ou escolha “Arquivo do iFood”.';
+      }
     } finally {
       if (token === version) fetchButton.disabled = false;
     }
@@ -246,6 +304,13 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     source.value = 'ifood-html';
     reset();
     device.focus();
+  });
+  link.addEventListener('paste', event => {
+    const store = sharedIfoodStore(event.clipboardData?.getData('text/plain') || '');
+    if (!store) return;
+    event.preventDefault();
+    link.value = store.url;
+    link.dispatchEvent(new Event('input', { bubbles: true }));
   });
   link.addEventListener('input', () => {
     clearAuth();

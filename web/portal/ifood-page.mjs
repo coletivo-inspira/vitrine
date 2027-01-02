@@ -46,8 +46,8 @@ export function pageMarkup(text) {
 
 export function pageInstructions(device) {
   if (device === 'ios') return [
-    'No Safari, abra o perfil da loja e role até o último item. Se o app abrir, volte ao Safari e cole o link na barra de endereços.',
-    'Toque em Compartilhar → Opções. Se disponível, escolha Arquivo da Web, confirme e toque em Salvar em Arquivos. Evite PDF e Copiar Link.',
+    'Use o Safari. Se estiver no Chrome ou no app, copie o link da loja e cole na barra de endereços do Safari. Role até o último item.',
+    'Toque em Compartilhar → Opções. Se disponível, escolha Arquivo da Web, confirme e toque em Salvar em Arquivos. Imprimir gera um PDF, que não serve para importar.',
     'Volte à Vitrine e escolha o arquivo .webarchive em Arquivos. Se o Safari não oferecer essa opção, use o computador.'
   ];
   if (device === 'android') return [

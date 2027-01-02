@@ -45,7 +45,9 @@
 #ifood-store-url[aria-invalid="true"] + #ifood-check { color: var(--danger, #ae3020); }
 #ifood-auth:not([hidden]) { display: grid; gap: 10px; }
 
-#import-guide :is(#ifood-paste, #ifood-page-help):not([hidden]) { display: grid; gap: 8px; }
+#import-guide #ifood-page-help:not([hidden]) { display: grid; gap: 8px; }
+#import-guide #ifood-paste:not([hidden]) { display: block; }
+#import-guide #ifood-paste[open] > .ifood-paste-fields { display: grid; gap: 8px; padding-top: 4px; }
 #import-guide #ifood-html { width: 100%; resize: vertical; max-height: 160px; }
 #import-guide #ifood-page-help p { font-size: 14px; line-height: 1.5; }
 
@@ -62,3 +64,15 @@
 }
 #toolbar-add-item-menu { max-height: calc(100dvh - 120px); overflow-y: auto; }
 #toolbar-add-item-menu [hidden] { display: none; }
+
+#import-guide #ifood-find:not([hidden]) { display: grid; gap: 8px; min-width: 0; }
+#import-guide :is(#ifood-find, #ifood-steps) a.button {
+  min-height: 48px;
+  white-space: normal;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+}
+#ifood-steps a.button { margin-top: 8px; }
+#import-guide #ifood-store-url { font-size: 16px; }
+#import-guide #ifood-check:empty, #import-guide #ifood-copy-result:empty { display: none; }
