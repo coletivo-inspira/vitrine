@@ -13,7 +13,8 @@ test('Adaptadores preservam MIME e cache imutável do WebP', async () => {
   const calls = [];
   const supabase = new SupabaseStorageProvider({
     baseUrl: 'https://storage.example.com', bucket: 'catalog-images', anonKey: 'anon', token: 'session',
-    fetchImpl: async (url, options) => {
+    async fetchImpl(url, options) {
+      assert.ok(this === undefined || this === globalThis, 'fetch do Worker não aceita o adaptador como receptor');
       calls.push({ url, options });
       return new Response(null, { status: 200 });
     }

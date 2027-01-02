@@ -5,7 +5,8 @@ export class SupabaseStorageProvider {
     this.baseUrl = baseUrl;
     this.bucket = bucket;
     this.headers = { Authorization: `Bearer ${token}`, apikey: anonKey };
-    this.fetch = fetchImpl;
+    // Workers rejects native fetch when invoked with the provider as its receiver.
+    this.fetch = (url, options) => fetchImpl(url, options);
   }
 
   url(key) {
