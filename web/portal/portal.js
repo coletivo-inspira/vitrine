@@ -1028,20 +1028,39 @@ export function showSection(section) {
 
 // Show Feedback Messages
 let feedbackTimer = null;
-export function showFeedback(msg, type = 'success') {
+export function showFeedback(msg, type = 'success', options = {}) {
   const feedbackEl = isOnline ? 
     (globalThis.document?.getElementById('shell-global-feedback') || globalFeedback) : 
     (globalFeedback || globalThis.document?.getElementById('shell-global-feedback'));
 
   if (feedbackEl) {
-    feedbackEl.textContent = msg;
+    const doc = feedbackEl.ownerDocument || globalThis.document;
+    feedbackEl.replaceChildren();
+    if (options?.actionLabel && typeof options?.onAction === 'function' && doc) {
+      const textSpan = doc.createElement('span');
+      textSpan.className = 'feedback-banner-text';
+      textSpan.textContent = msg;
+      const actionBtn = doc.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'button button-small button-secondary button-pill feedback-banner-action';
+      actionBtn.textContent = options.actionLabel;
+      actionBtn.addEventListener('click', () => {
+        clearTimeout(feedbackTimer);
+        feedbackEl.hidden = true;
+        options.onAction();
+      });
+      feedbackEl.append(textSpan, actionBtn);
+    } else {
+      feedbackEl.textContent = msg;
+    }
     feedbackEl.className = `feedback-banner ${type}`;
     feedbackEl.setAttribute('role', type === 'error' ? 'alert' : 'status');
     feedbackEl.hidden = false;
     clearTimeout(feedbackTimer);
+    const timeoutMs = options?.actionLabel ? 8000 : 6000;
     feedbackTimer = setTimeout(() => {
       feedbackEl.hidden = true;
-    }, 6000);
+    }, timeoutMs);
   }
 }
 
