@@ -582,6 +582,8 @@ svg {
 
 /* Auth Section styling (Unauthenticated) */
 #auth-section {
+  box-sizing: border-box;
+  width: calc(100% - 32px);
   max-width: 480px;
   margin: 100px auto;
   text-align: center;
