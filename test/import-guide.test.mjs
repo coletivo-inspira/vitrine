@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sharedIfoodStore, prepareIfoodLink, previewIfoodItems } from '../web/portal/import-guide.mjs';
+import { integrationUnavailable, sharedIfoodStore, prepareIfoodLink, previewIfoodItems } from '../web/portal/import-guide.mjs';
 import { parseImportCatalogCSV } from '../web/portal/csv-catalog.js';
 import { readFileSync } from 'node:fs';
 
@@ -138,4 +138,15 @@ test('atalho público do iFood vem antes do campo e mantém a Vitrine aberta', (
   const guide = html.slice(html.indexOf('id="ifood-guide"'), html.indexOf('id="ifood-store-url"'));
   assert.ok(guide.includes('href="https://www.ifood.com.br/" target="_blank" rel="noopener noreferrer"'));
   assert.match(guide, /Compartilhar → Copiar link/);
+});
+
+test('mensagem compartilhada no iPhone permite recuperar a loja sem editar o identificador', () => {
+  const url = 'https://www.ifood.com.br/delivery/rio-de-janeiro-rj/pizza-teste/8f67d3bb-0d15-45b0-88c3-67c68183ad29';
+  assert.equal(sharedIfoodStore('Favoritos. Pizza Teste  ' + url + '?utm_medium=share').url, url);
+});
+
+test('indisponibilidade da integração é diferente de falha de autorização', () => {
+  assert.ok(integrationUnavailable({ code: 'INTEGRATION_UNAVAILABLE' }));
+  assert.ok(integrationUnavailable(new Error('As integrações externas não estão disponíveis neste ambiente.')));
+  assert.equal(integrationUnavailable(new Error('Conecte a conta')), false);
 });

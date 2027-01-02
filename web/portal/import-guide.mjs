@@ -46,6 +46,11 @@ export function previewIfoodItems(content, text) {
   return { candidate, count, entries: diff.entries, errors: parsed.errors.map(error => error.message) };
 }
 
+export function integrationUnavailable(error) {
+  return error?.code === 'INTEGRATION_UNAVAILABLE' ||
+    error?.message === 'As integrações externas não estão disponíveis neste ambiente.';
+}
+
 export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnline, uploadPhoto, fetchMenu, authorize }) {
   if (!dialog) return;
   const field = id => dialog.querySelector('#' + id);
@@ -100,8 +105,27 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
   const device = field('ifood-device');
   let guideUrl;
   device.value = deviceForGuide(navigator);
+  const copyStore = field('ifood-copy-store');
+  const copyResult = field('ifood-copy-result');
+  const useFile = field('ifood-use-file');
+  useFile.addEventListener('click', () => {
+    source.value = 'ifood-file';
+    reset();
+    file.focus();
+  });
   function showInstructions() {
     const saved = guideUrl || parseIfoodStore(readDeliveryPlatformEntry(getContent().deliveryPlatforms?.ifood).storeUrl);
+    copyResult.textContent = '';
+    copyStore.hidden = device.value !== 'ios' || !saved;
+    copyStore.onclick = async () => {
+      if (!saved) return;
+      try {
+        await navigator.clipboard.writeText(saved.url);
+        copyResult.textContent = 'Link copiado. Abra o Safari e cole na barra de endereços.';
+      } catch {
+        copyResult.textContent = 'Toque e segure “Abrir perfil da loja” e escolha Copiar Link.';
+      }
+    };
     const steps = pageInstructions(device.value).map((instruction, index) => {
       const step = document.createElement('li');
       step.textContent = instruction;
@@ -179,6 +203,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
   complete.addEventListener('click', () => authenticate(true));
 
   function checkLink() {
+    useFile.hidden = true;
     const valid = parseIfoodStore(link.value);
     const url = valid?.url;
     const saved = valid && url === parseIfoodStore(readDeliveryPlatformEntry(getContent().deliveryPlatforms?.ifood).storeUrl)?.url;
@@ -209,6 +234,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     clearPreview();
     file.value = '';
     paste.value = '';
+    field('ifood-paste').open = false;
     field('ifood-page-help').hidden = field('ifood-paste').hidden = !html();
     change.textContent = html() ? 'Trocar página' : 'Trocar arquivo';
     if (html()) showInstructions();
@@ -232,6 +258,8 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     const token = version;
     const { merchantId } = parseIfoodStore(profile.href);
     fetchButton.disabled = true;
+    connect.hidden = false;
+    useFile.hidden = true;
     result.textContent = 'Buscando os itens da loja conectada…';
     try {
       const data = await fetchMenu(merchantId);
@@ -242,8 +270,17 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
       result.textContent = 'Consulta concluída. Confira os itens abaixo.';
       field('import-review').focus();
     } catch (error) {
-      if (token === version) result.textContent = (error.message || 'Não foi possível buscar os itens.') +
-        ' Confira a integração em Configurações ou escolha “Arquivo do iFood”.';
+      if (token !== version) return;
+      if (integrationUnavailable(error)) {
+        connect.hidden = true;
+        useFile.hidden = false;
+        result.textContent = 'Loja salva. A busca automática está indisponível neste ambiente. Use uma exportação do iFood ou uma página salva. O link sozinho não importa os itens.';
+        result.tabIndex = -1;
+        result.focus();
+      } else {
+        result.textContent = (error.message || 'Não foi possível buscar os itens.') +
+          ' Confira a integração em Configurações ou escolha “Arquivo do iFood”.';
+      }
     } finally {
       if (token === version) fetchButton.disabled = false;
     }

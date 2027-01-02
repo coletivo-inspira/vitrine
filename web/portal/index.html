@@ -948,7 +948,8 @@
                     <a id="ifood-profile" target="_blank" rel="noopener noreferrer" hidden>Abrir perfil público no iFood ↗</a>
                     <button type="button" id="ifood-fetch" class="button button-small button-pill" hidden>Buscar itens</button>
                     <p id="ifood-result" role="status"></p>
-                    <button type="button" class="button button-small button-secondary button-pill" id="ifood-use-page">Ver como importar a página salva</button>
+                    <button type="button" class="button button-small button-secondary button-pill" id="ifood-use-file" hidden>Usar arquivo CSV ou JSON do iFood</button>
+                    <button type="button" class="button button-small button-secondary button-pill" id="ifood-use-page">Usar página salva do iFood</button>
                     <a id="ifood-login" href="https://portal.ifood.com.br/" target="_blank" rel="noopener noreferrer">Entrar no Portal do Parceiro ↗</a>
                     <button type="button" id="ifood-connect" class="button button-small button-secondary button-pill" hidden>Conectar conta do iFood</button>
                     <div id="ifood-auth" hidden>
@@ -967,16 +968,19 @@
                         <option value="android">Android</option>
                         <option value="ios">iPhone ou iPad</option>
                       </select>
+                      <button type="button" id="ifood-copy-store" class="button button-small button-secondary button-pill" hidden>Copiar link da loja para o Safari</button>
+                      <p id="ifood-copy-result" role="status"></p>
                       <ol id="ifood-steps" aria-live="polite"></ol>
                       <p>O arquivo fica no navegador. Confira se todas as categorias aparecem na prévia.</p>
                     </div>
                     <label id="import-file-label" for="csv-file-input">2. Selecione o arquivo</label>
                     <input type="file" id="csv-file-input" accept=".csv,text/csv">
-                    <div id="ifood-paste" hidden>
+                    <details id="ifood-paste" hidden>
+                      <summary>Avançado · Já tenho o código HTML</summary>
                       <label for="ifood-html">Ou cole o HTML da página</label>
                       <textarea id="ifood-html" class="item-input" rows="3" autocomplete="off" spellcheck="false" placeholder="&lt;html…"></textarea>
                       <button type="button" class="button button-small button-pill" id="ifood-read-html">Ler itens da página</button>
-                    </div>
+                    </details>
                   </div>
                   <p id="file-notice" role="status"></p>
                   <div id="csv-preview-container" hidden>
