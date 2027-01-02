@@ -19,6 +19,12 @@
   (Python padrão). Animação CSS local: abertura das lâminas em 700 ms, uma vez;
   estática com movimento reduzido. Nenhum script, imagem raster ou URL remota no SVG.
 
+- brand/apple-touch-icon.png (180×180), icon-192.png (192×192),
+  icon-512.png (512×512) e icon-maskable-512.png (512×512, safe-zone 0.86):
+  PNGs RGB opacos (sem canal alpha, fundo `#BAFF29` full-bleed e V `#133824`)
+  para Tela de Início do iOS e Web App Manifests. Gerados de forma determinística
+  por `scripts/create-vitrine-icons.mjs` (Node.js padrão, zero dependências).
+
 - brand/plus.svg e brand/coletivo-inspira.svg: vetores oficiais em
   https://brandbook.inspira.dev.br/assets/logo/, fornecidos como identidade pelo usuário.
 - brand/inspira-orb.js: cópia sem alteração de

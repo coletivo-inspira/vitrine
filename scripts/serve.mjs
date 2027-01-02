@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const port = Number(process.env.PORT || 4173);
-const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
+const mime = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
 const PUBLIC_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const PORTAL_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com; font-src 'self'; connect-src 'self' https://qawlpsrfewosxsfgmmpm.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const security = {
@@ -57,6 +57,8 @@ createServer(async (req, res) => {
     } else if (/^\/data\/vitrines\/[a-z0-9-]+\/releases\/[a-f0-9]{64}\.json$/.test(resolvedPath)) {
       cacheControl = 'public, max-age=31536000, immutable';
     } else if (/^\/data\/vitrines\/[a-z0-9-]+\/menu\.json$/.test(resolvedPath)) {
+      cacheControl = 'public, max-age=300, stale-while-revalidate=86400';
+    } else if (/^\/[a-z0-9]+(?:-[a-z0-9]+)*\/manifest\.webmanifest$/.test(resolvedPath)) {
       cacheControl = 'public, max-age=300, stale-while-revalidate=86400';
     } else {
       const slugMatch = resolvedPath.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/);

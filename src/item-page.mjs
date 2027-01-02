@@ -106,12 +106,13 @@ export function matchItemPagePath(pathname) {
 /** Caminho interno de um pedido no domínio próprio: `/` e `/item/<item>` ganham o endereço. */
 export function customDomainPath(slug, pathname) {
   if (pathname === '/') return `/${slug}`;
+  if (pathname === '/manifest.webmanifest') return `/${slug}/manifest.webmanifest`;
   return /^\/item\/[a-z0-9-]+\/?$/.test(pathname) ? `/${slug}${pathname}` : pathname;
 }
 
 /** Caminhos públicos aceitos no domínio próprio da vitrine `slug`. */
 export function customDomainPublicPaths(slug, path) {
-  const paths = new Set([`/${slug}`, `/${slug}/`, `/data/vitrines/${slug}/menu.json`]);
+  const paths = new Set([`/${slug}`, `/${slug}/`, `/${slug}/manifest.webmanifest`, `/data/vitrines/${slug}/menu.json`]);
   if (matchItemPagePath(path)?.slug === slug) paths.add(path);
   return paths;
 }

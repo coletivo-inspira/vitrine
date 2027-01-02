@@ -5,6 +5,7 @@ import { publishedPortfolio, quoteContactLink } from '../src/portfolio.mjs';
 import { compilePublicStorefront, renderStorefrontHtml } from '../src/publication-engine.mjs';
 import { applyPricingPage } from '../src/pricing-page.mjs';
 import { STATIC_STOREFRONTS } from '../src/static-storefronts.mjs';
+import { buildStorefrontWebManifest, serializeWebManifest } from '../src/web-app-manifest.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(root, 'dist');
@@ -28,7 +29,15 @@ async function acquireBuildLock() {
 }
 
 function minifyCss(css) {
-  return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n[ \t]+/g, '\n').replace(/\n{2,}/g, '\n').trim() + '\n';
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s*\r?\n\s*/g, '')
+    .replace(/\s*\{\s*/g, '{')
+    .replace(/\s*\}\s*/g, '}')
+    .replace(/;\}/g, '}')
+    .replace(/:\s+/g, ':')
+    .replace(/,\s+/g, ',')
+    .trim() + '\n';
 }
 
 await acquireBuildLock();
@@ -80,6 +89,7 @@ try {
     await writeFile(resolve(output, `data/vitrines/${menu.slug}/releases/${hash}.json`), json);
     await mkdir(resolve(output, menu.slug), { recursive: true });
     await writeFile(resolve(output, `${menu.slug}/index.html`), renderStorefrontHtml(menu, vitrineTemplateHtml));
+    await writeFile(resolve(output, `${menu.slug}/manifest.webmanifest`), serializeWebManifest(buildStorefrontWebManifest(menu)));
   }
 
   const summary = storefronts

@@ -30,8 +30,12 @@ function renderLayout({ title, description, canonicalPath, robots, body }) {
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F7F7F4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Vitrine Inspira">
   <meta name="description" content="${escapeHtml(description)}">
   ${robots ? `<meta name="robots" content="${escapeHtml(robots)}">` : ''}
   <title>${escapeHtml(title)}</title>
@@ -48,6 +52,8 @@ function renderLayout({ title, description, canonicalPath, robots, body }) {
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="${PUBLIC_ORIGIN}${escapeHtml(canonicalPath)}">
   <link rel="icon" href="/assets/brand/vitrine-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/assets/fonts/syne.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
   <script src="/theme.js"></script>

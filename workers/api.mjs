@@ -1,4 +1,5 @@
 import { CloudflareHostnames, createDomainChallenge, validateCustomHostname, verifyDomainDns } from '../src/custom-domains.mjs';
+import { WEB_APP_MANIFEST_CONTENT_TYPE, buildStorefrontWebManifest, serializeWebManifest } from '../src/web-app-manifest.mjs';
 import { handleGeoRequest } from '../src/geo-proxy.mjs';
 import { assertPublishableSocialProof, resolveShowcaseManifest, extractShowcaseOverrides } from '../src/showcase-structure.mjs';
 import { R2StorageProvider, SupabaseStorageProvider } from '../src/storage-adapter.mjs';
@@ -3488,6 +3489,9 @@ async function renderPortalAssetResponse(request, assetPathname, method, assetsF
     if (assetRes && assetRes.status !== 404) {
       const headers = new Headers(assetRes.headers);
       headers.set('content-security-policy', PORTAL_CSP_HEADER);
+      if (assetPathname.endsWith('.webmanifest')) {
+        headers.set('content-type', WEB_APP_MANIFEST_CONTENT_TYPE);
+      }
       for (const [k, v] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
         if (k !== 'content-security-policy' && !headers.has(k)) {
           headers.set(k, v);
@@ -3553,7 +3557,8 @@ const RESERVED_PUBLIC_PATHS = new Set([
   'app.js',
   'theme.js',
   'dot-trail.js',
-  'favicon.ico'
+  'favicon.ico',
+  'manifest.webmanifest'
 ]);
 
 const CITY_INDEX_PATHS = new Set(['/por-cidade', '/por-cidade/', '/data/por-cidade/index.json']);
@@ -3743,6 +3748,46 @@ async function handlePublicStorefrontOrMenuRequest(request, pathname, method, st
       }
     }
     return errorResponse(404, 'PUBLICATION_NOT_FOUND', 'Cardápio público não encontrado.');
+  }
+
+  // 2.5 Storefront web app manifest: /<slug>/manifest.webmanifest
+  const manifestMatch = pathname.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)\/manifest\.webmanifest$/);
+  if (manifestMatch) {
+    const slug = manifestMatch[1];
+    if (RESERVED_PUBLIC_PATHS.has(slug) || !isValidSlug(slug)) {
+      return null;
+    }
+    const pausedResponse = await respondIfShowcasePaused(store, slug, method, { json: true });
+    if (pausedResponse) return pausedResponse;
+    const pub =
+      (await store.getPublicationBySlug?.(slug)) ??
+      (await sharedPublicPublications.getPublicationBySlug(slug));
+    if (pub) {
+      return new Response(method === 'HEAD' ? null : serializeWebManifest(buildStorefrontWebManifest(pub.menu, { basePath: renderOptions.basePath })), {
+        status: 200,
+        headers: {
+          ...PUBLIC_SECURITY_HEADERS,
+          'content-type': WEB_APP_MANIFEST_CONTENT_TYPE,
+          'cache-control': STOREFRONT_CACHE_CONTROL
+        }
+      });
+    }
+    if (assetsFetcher && typeof assetsFetcher.fetch === 'function') {
+      const menuProbeUrl = new URL(`/data/vitrines/${slug}/menu.json`, request.url);
+      const menuProbe = await assetsFetcher.fetch(new Request(menuProbeUrl));
+      if (menuProbe.ok) {
+        const menuData = await menuProbe.json();
+        return new Response(method === 'HEAD' ? null : serializeWebManifest(buildStorefrontWebManifest(menuData, { basePath: renderOptions.basePath })), {
+          status: 200,
+          headers: {
+            ...PUBLIC_SECURITY_HEADERS,
+            'content-type': WEB_APP_MANIFEST_CONTENT_TYPE,
+            'cache-control': STOREFRONT_CACHE_CONTROL
+          }
+        });
+      }
+    }
+    return errorResponse(404, 'PUBLICATION_NOT_FOUND', 'Manifesto público não encontrado.');
   }
 
   // 3. Public storefront page: /<slug> or /<slug>/ or /<slug>/index.html
@@ -4291,7 +4336,7 @@ export function createApiHandler(deps = {}) {
         }
         if (!MARKETING_ONLY_ROOT_ASSETS.has(pathname)) {
           const portalSubAssetMatch = pathname.match(
-            /^\/(?:portal\/)?([a-z0-9][a-z0-9._-]*\.(?:css|js|mjs|csv|svg|png|webp|jpg|ico|woff2?|ttf))$/i
+            /^\/(?:portal\/)?([a-z0-9][a-z0-9._-]*\.(?:css|js|mjs|csv|svg|png|webp|jpg|ico|woff2?|ttf|webmanifest))$/i
           );
           if (portalSubAssetMatch) {
             return renderPortalAssetResponse(
@@ -4397,6 +4442,9 @@ export function createApiHandler(deps = {}) {
             'content-security-policy',
             isPortalRoute ? PORTAL_CSP_HEADER : STRICT_CSP_HEADER
           );
+        }
+        if (pathname.endsWith('.webmanifest')) {
+          headers.set('content-type', WEB_APP_MANIFEST_CONTENT_TYPE);
         }
         for (const [k, v] of Object.entries(PUBLIC_SECURITY_HEADERS)) {
           if (!headers.has(k)) {

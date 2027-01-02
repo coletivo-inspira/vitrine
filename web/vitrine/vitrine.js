@@ -501,6 +501,10 @@ export async function bootStorefront(deps = {}) {
     if (pageTitle) {
       pageTitle.textContent = `${displayName} — ${tagLabel}`;
     }
+    const appTitleMeta = doc.getElementById('storefront-app-title');
+    if (appTitleMeta && typeof appTitleMeta.setAttribute === 'function') {
+      appTitleMeta.setAttribute('content', String(menu.name || menu.businessName || displayName).slice(0, 24).trim() || 'Vitrine');
+    }
     if (headerName) {
       headerName.textContent = menu.name || menu.businessName || displayName;
     }

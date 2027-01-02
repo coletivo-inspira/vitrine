@@ -1,4 +1,5 @@
 import { assertPublishableSocialProof, projectShowcaseManifest } from './showcase-structure.mjs';
+import { shortWebAppTitle } from './web-app-manifest.mjs';
 import { renderFaqBlock } from '../web/assets/faq-block.mjs';
 import { publicMenu, whatsappLink } from './public-menu.mjs';
 import { AUCTION_RULES, parseAuctionEndsAt } from '../web/assets/auction-rules.mjs';
@@ -1438,6 +1439,8 @@ export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = tru
   const itemOrderCss = interactive && usesItemOrderFlow(menu) ? `<link rel="stylesheet" href="${ITEM_ORDER_CSS}">
   ` : '';
   const share = shareMetaFor(menu, { canonicalUrl });
+  const appTitle = shortWebAppTitle(menu.name, 'Vitrine', 24);
+  const manifestHref = basePath === '' ? '/manifest.webmanifest' : `/${escapeHtml(menu.slug)}/manifest.webmanifest`;
   const descriptionTag = `<meta name="description" content="${escapeHtml(share.description)}">`;
   const shareTags = renderShareMetaTags(share);
   const jsonLd = renderLocalBusinessJsonLd(menu, { canonicalUrl: share.url });
@@ -1472,6 +1475,14 @@ export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = tru
         () => `<title id="storefront-page-title">${escapeHtml(menu.name)} — Vitrine</title>`
       )
       .replace(
+        '<meta name="apple-mobile-web-app-title" id="storefront-app-title" content="Vitrine">',
+        () => `<meta name="apple-mobile-web-app-title" id="storefront-app-title" content="${escapeHtml(appTitle)}">`
+      )
+      .replace(
+        '<link rel="manifest" id="storefront-manifest" href="/manifest.webmanifest">',
+        () => `<link rel="manifest" id="storefront-manifest" href="${manifestHref}">`
+      )
+      .replace(
         `<meta name="description" content="${DEFAULT_SHARE_DESCRIPTION}">`,
         () => descriptionTag
       )
@@ -1495,12 +1506,18 @@ export function renderStorefrontHtml(menu, baseTemplateHtml, { interactive = tru
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F7F7F4">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" id="storefront-app-title" content="${escapeHtml(appTitle)}">
   ${descriptionTag}
   <title id="storefront-page-title">${escapeHtml(menu.name)} — Vitrine</title>
   ${shareTags}
   <link rel="icon" href="/assets/brand/vitrine-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" id="storefront-manifest" href="${manifestHref}">
   ${heroPhoto ? '' : `<link rel="preload" href="/assets/fonts/syne.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/assets/fonts/dm-sans.ttf" as="font" type="font/ttf" crossorigin>
   `}<script src="/theme.js"></script>
