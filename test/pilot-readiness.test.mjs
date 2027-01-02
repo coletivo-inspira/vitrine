@@ -364,7 +364,7 @@ test('Fase 6 - Pacote do Piloto de 10 Vitrines, Ciclo Comercial 002-US4 e Guia O
     assert.doesNotMatch(STRICT_CSP_HEADER, /qawlpsrfewosxsfgmmpm/);
     assert.match(
       PORTAL_CSP_HEADER,
-      /connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co;/
+      /connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co https:\/\/storage\.googleapis\.com\/prod-cardapio-web\/uploads\/item\/image\/ https:\/\/static\.ifood-static\.com\.br\/image\/upload\/;/
     );
 
     // Verifica workflows de deploy Cloudflare e migração Supabase e seção Windows pt-BR no guia operacional

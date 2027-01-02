@@ -1241,12 +1241,12 @@ test('Fase 5 - Auditoria de Penetração RLS/API e Auditoria Estrita de CSP/HTML
     );
     assert.match(
       distHeadersText,
-      /\/portal\s+!\s*Content-Security-Policy\s+Content-Security-Policy:[^\n]*connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co;/,
+      /\/portal\s+!\s*Content-Security-Policy\s+Content-Security-Policy:[^\n]*connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co https:\/\/storage\.googleapis\.com\/prod-cardapio-web\/uploads\/item\/image\/ https:\/\/static\.ifood-static\.com\.br\/image\/upload\/;/,
       'Regra /portal em dist/_headers deve remover a CSP global (! Content-Security-Policy) e liberar connect-src para https://qawlpsrfewosxsfgmmpm.supabase.co'
     );
     assert.match(
       distHeadersText,
-      /\/portal\/\*\s+!\s*Content-Security-Policy\s+Content-Security-Policy:[^\n]*connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co;/,
+      /\/portal\/\*\s+!\s*Content-Security-Policy\s+Content-Security-Policy:[^\n]*connect-src 'self' https:\/\/qawlpsrfewosxsfgmmpm\.supabase\.co https:\/\/storage\.googleapis\.com\/prod-cardapio-web\/uploads\/item\/image\/ https:\/\/static\.ifood-static\.com\.br\/image\/upload\/;/,
       'Regra /portal/* em dist/_headers deve remover a CSP global (! Content-Security-Policy) e liberar connect-src para https://qawlpsrfewosxsfgmmpm.supabase.co'
     );
 

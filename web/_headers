@@ -6,10 +6,10 @@
   X-Frame-Options: DENY
 /portal
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com https://qawlpsrfewosxsfgmmpm.supabase.co; font-src 'self'; connect-src 'self' https://qawlpsrfewosxsfgmmpm.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com https://qawlpsrfewosxsfgmmpm.supabase.co https://storage.googleapis.com/prod-cardapio-web/uploads/item/image/ https://static.ifood-static.com.br/image/upload/; font-src 'self'; connect-src 'self' https://qawlpsrfewosxsfgmmpm.supabase.co https://storage.googleapis.com/prod-cardapio-web/uploads/item/image/ https://static.ifood-static.com.br/image/upload/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
 /portal/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com https://qawlpsrfewosxsfgmmpm.supabase.co; font-src 'self'; connect-src 'self' https://qawlpsrfewosxsfgmmpm.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://lh3.googleusercontent.com https://qawlpsrfewosxsfgmmpm.supabase.co https://storage.googleapis.com/prod-cardapio-web/uploads/item/image/ https://static.ifood-static.com.br/image/upload/; font-src 'self'; connect-src 'self' https://qawlpsrfewosxsfgmmpm.supabase.co https://storage.googleapis.com/prod-cardapio-web/uploads/item/image/ https://static.ifood-static.com.br/image/upload/; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
 /data/*
   Cache-Control: no-cache
 /data/vitrines/*/menu.json

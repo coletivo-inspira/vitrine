@@ -1,4 +1,4 @@
-import { exportCatalogToCSV, normalizeKey } from './csv-catalog.js';
+import { catalogPhotoUrl, exportCatalogToCSV, normalizeKey } from './csv-catalog.js';
 
 
 export function deviceForGuide({ userAgent = '', platform, maxTouchPoints = 0 }) {
@@ -95,6 +95,7 @@ export function readIfoodPage(text, draft) {
       if (normalizeKey(category) === 'destaques') continue;
     }
     cards.set(identity, {
+      imageUrl: catalogPhotoUrl(node.querySelector('img.dish-card__image')?.getAttribute('src')) || cards.get(identity)?.imageUrl,
       category, name, description: clean(node.querySelector('.dish-card__details')),
       priceCents: Number(amount[1].replaceAll('.', '') + amount[2])
     });
@@ -107,7 +108,7 @@ export function readIfoodPage(text, draft) {
   const groups = new Map();
   const seen = new Set();
   let shortened = 0;
-  for (const { category, name, description, priceCents } of cards.values()) {
+  for (const { category, name, description, priceCents, imageUrl } of cards.values()) {
     const id = key(category, name);
     if (seen.has(id)) throw new Error('Dois itens com o mesmo nome em ' + category + '. Revise a página ou use o CSV.');
     seen.add(id);
@@ -115,7 +116,7 @@ export function readIfoodPage(text, draft) {
     if (!groups.has(category)) groups.set(category, { name: category, items: [] });
     if (description.length > 280) shortened++;
     groups.get(category).items.push({
-      name, priceCents, active: previous ? previous.active !== false : false,
+      name, priceCents, imageUrl, active: previous ? previous.active !== false : false,
       minQuantity: previous?.minQuantity ?? 1,
       description: description.length > 280 ? description.slice(0, 279).trimEnd() + '…' : description
     });

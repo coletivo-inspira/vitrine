@@ -123,6 +123,21 @@ export function parseActiveFlag(valStr) {
   return null;
 }
 
+export function catalogPhotoUrl(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.protocol !== 'https:' || url.port || url.href.length > 1024) return '';
+    const roots = {
+      'storage.googleapis.com': '/prod-cardapio-web/uploads/item/image/',
+      'static.ifood-static.com.br': '/image/upload/',
+      'qawlpsrfewosxsfgmmpm.supabase.co': '/storage/v1/object/public/catalog-images/'
+    };
+    if (!Object.hasOwn(roots, url.hostname) || !url.pathname.startsWith(roots[url.hostname])) return '';
+    return url.href;
+  } catch { return ''; }
+}
+
 export function parseImportCatalogCSV(text, catalogType = 'products', existingContent = null) {
   const rows = parseCSV(text);
   if (rows.length === 0) {
@@ -146,9 +161,20 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
       ? ['categoria', 'nome', 'descricao', 'preco', 'duracao_min', 'ativo']
       : ['categoria', 'nome', 'descricao', 'preco', 'quantidade_minima', 'ativo'];
 
+  const cardapioWeb = catalogType !== 'booking' && header.includes('preco_numerico') && header.includes('url_imagem') && !header.includes('preco');
+  if (cardapioWeb) {
+    header[header.indexOf('preco_numerico')] = 'preco';
+    for (const [column, fallback] of [['quantidade_minima', '1'], ['ativo', 'sim']]) {
+      if (header.includes(column)) continue;
+      header.push(column);
+      for (const row of rows.slice(1)) if (row.some(cell => cell.trim())) row.push(fallback);
+    }
+  }
+  const accepted = [...expectedCols, 'url_imagem'];
+  if (cardapioWeb) accepted.push('preco_atual', 'preco_original', 'informacoes_adicionais', 'origem');
   const missingCols = expectedCols.filter((col) => !header.includes(col));
-  const duplicate = expectedCols.find((col) => header.indexOf(col) !== header.lastIndexOf(col));
-  const unknownCols = header.filter((col) => col && !expectedCols.includes(col));
+  const duplicate = accepted.find((col) => header.indexOf(col) !== header.lastIndexOf(col));
+  const unknownCols = header.filter((col) => col && !accepted.includes(col));
   const hasServiceColumn = header.includes('duracao_min');
   const hasProductColumn = header.includes('quantidade_minima');
   if (text.includes('�')) {
@@ -195,7 +221,7 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
   }
 
   const colIndices = {};
-  expectedCols.forEach((col) => {
+  accepted.forEach((col) => {
     colIndices[col] = header.indexOf(col);
   });
 
@@ -218,7 +244,11 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
     const categoriaRaw = row[colIndices.categoria] || '';
     const nomeRaw = row[colIndices.nome] || '';
     const descricaoRaw = row[colIndices.descricao] || '';
-    const precoRaw = row[colIndices.preco] || '';
+    const price = row[colIndices.preco] || '';
+    const precoRaw = cardapioWeb ? price.replace('.', ',') : price;
+    const photo = row[colIndices.url_imagem]?.trim();
+    const imageUrl = catalogPhotoUrl(photo);
+    if (photo && !imageUrl) itemErrors.push('url_imagem: use um link HTTPS de foto do Cardápio Web, iFood ou da biblioteca da vitrine.');
     const extraRaw =
       catalogType === 'booking'
         ? row[colIndices.duracao_min] || ''
@@ -298,6 +328,7 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
     } else {
       validRows.push({
         lineNum,
+        ...(imageUrl ? { imageUrl } : {}),
         categoria,
         nome,
         descricao,
@@ -309,6 +340,16 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
     }
   }
 
+  const repeatedKey = row => JSON.stringify([normalizeKey(row.nome), row.priceCents, normalizeKey(row.descricao)]);
+  const regular = new Set(validRows.filter(row => normalizeKey(row.categoria) !== 'mais pedidos').map(repeatedKey));
+  let duplicates = 0;
+  for (let i = validRows.length - 1; i >= 0; i--) {
+    const row = validRows[i];
+    if (normalizeKey(row.categoria) === 'mais pedidos' && regular.has(repeatedKey(row))) {
+      validRows.splice(i, 1);
+      duplicates++;
+    }
+  }
   const existingCategories = new Set();
   const existingItemKeys = new Set();
   if (existingContent && Array.isArray(existingContent.categories)) {
@@ -347,6 +388,7 @@ export function parseImportCatalogCSV(text, catalogType = 'products', existingCo
     validRows,
     errors,
     summary: {
+      duplicates,
       validCount: validRows.length,
       errorCount: errors.length,
       newCategoriesCount: seenNewCats.size,
@@ -453,6 +495,7 @@ export function applyCSVToCatalog(content, validRows, mode = 'merge') {
       if (row.minQuantity !== undefined) item.minQuantity = row.minQuantity;
       if (row.durationMinutes !== undefined) item.durationMinutes = row.durationMinutes;
       item.active = row.active;
+      if (row.imageUrl) item.imageUrl = row.imageUrl;
     } else {
       let category = cloned.categories.find((c) => normalizeKey(c.name) === catNorm);
       if (!category) {
@@ -475,6 +518,7 @@ export function applyCSVToCatalog(content, validRows, mode = 'merge') {
       if (previousImagesByKey.has(key)) {
         newItem.imageUrl = previousImagesByKey.get(key);
       }
+      if (row.imageUrl) newItem.imageUrl = row.imageUrl;
       if (row.minQuantity !== undefined) newItem.minQuantity = row.minQuantity;
       if (row.durationMinutes !== undefined) newItem.durationMinutes = row.durationMinutes;
 
@@ -494,6 +538,7 @@ export function applyCSVToCatalog(content, validRows, mode = 'merge') {
 export function exportCatalogToCSV(content) {
   const catalogType = content?.catalogType || 'products';
   let csvContent = '\uFEFF';
+  const photos = content?.categories?.some(cat => cat.items?.some(item => item.imageUrl));
 
   if (catalogType === 'booking') {
     csvContent += 'categoria;nome;descricao;preco;duracao_min;ativo\r\n';
@@ -501,6 +546,7 @@ export function exportCatalogToCSV(content) {
     csvContent += 'categoria;nome;descricao;preco;quantidade_minima;ativo\r\n';
   }
 
+  if (photos) csvContent = csvContent.slice(0, -2) + ';url_imagem\r\n';
   const quote = (val) => {
     const str = String(val ?? '');
     if (
@@ -523,7 +569,7 @@ export function exportCatalogToCSV(content) {
       const name = item.name || '';
       const desc = item.description || '';
       const price = formatPriceCentsToCSV(item.priceCents);
-      const active = item.active !== false ? 'sim' : 'nao';
+      const active = (item.active !== false ? 'sim' : 'nao') + (photos ? ';' + quote(item.imageUrl) : '');
 
       if (catalogType === 'booking') {
         const duration = item.durationMinutes || 30;

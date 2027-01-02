@@ -47,7 +47,11 @@ async function exerciseEditor() {
     'Menu de tipos acima da barra inferior');
   menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   check(menu.hidden, 'Escape fecha o menu de tipos');
-  find('#csv-upload-btn').click();
+  plus.click();
+  const importOption = find('#toolbar-import');
+  check(importOption && !hidden(importOption), 'Importar pelo botão de adicionar');
+  importOption.click();
+  check(find('#import-guide').open && menu.hidden, 'Importar sem criar item vazio');
   const source = find('#import-source');
   fire(source, 'ifood', 'change');
   const link = find('#ifood-store-url');
@@ -103,7 +107,10 @@ async function exerciseEditor() {
   const merchantId = storeUrl.split('/').at(-1);
   const draft = {categories:[], deliveryPlatforms:{ifood:storeUrl}};
   const calls = [];
+  let imported;
   bindImportGuide(guide, {
+    uploadPhoto: async () => 'https://example.com/foto.webp',
+    commit: content => { imported = content; },
     getContent: () => draft, activeLimit: () => 20, isOnline: () => true,
     authorize: async (action, body) => {
       check(body.merchantId === merchantId, 'Identificar loja pelo link');
@@ -128,6 +135,20 @@ async function exerciseEditor() {
   await Promise.resolve();
   check(calls.join() === 'connect,callback,preview' && control('import-items').textContent.includes('Mate')
     && !draft.categories.length && !control('ifood-code').value, 'Prévia após autorização sem alterar o rascunho');
+  fire(control('import-source'), 'csv', 'change');
+  guide.open = true;
+  const photos = new DataTransfer();
+  const csvPhoto = 'categoria;nome;descricao;preco;quantidade_minima;ativo;url_imagem\nPratos;Pizza;;25,00;1;sim;https://storage.googleapis.com/prod-cardapio-web/uploads/item/image/1/thumb.jpg';
+  photos.items.add(new File([csvPhoto], 'foto.csv'));
+  control('csv-file-input').files = photos.files;
+  control('csv-file-input').dispatchEvent(new Event('change'));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  check(!control('import-photo-label').hidden, 'Oferecer cópia das fotos');
+  control('import-hide-new').click();
+  control('csv-apply-btn').click();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const saved = imported?.categories[0].items[0];
+  check(saved?.imageUrl === 'https://example.com/foto.webp' && !saved.active, 'Aplicar foto da biblioteca no item oculto');
   const groups = () => document.querySelectorAll('.category-block');
   check(groups()[0].querySelector('#item-card-b'), 'Item dentro da categoria');
   find('[aria-label^="Copiar categoria"]').click();

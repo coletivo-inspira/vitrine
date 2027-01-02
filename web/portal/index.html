@@ -924,7 +924,7 @@
                   </select>
                   <div id="import-models">
                     <h4>1. Prepare a planilha</h4>
-                    <p>Use o modelo desta vitrine. Mantenha os títulos, troque os exemplos pelos seus itens e salve em CSV UTF-8. Use vírgula nos preços.</p>
+                    <p>Use o modelo desta vitrine. Salve em CSV UTF-8. Para incluir fotos, use a coluna opcional url_imagem. Você também pode escolher o CSV original com preco_numerico e url_imagem.</p>
                     <a id="csv-download-primary-link" href="./modelo-produtos.csv" download>Baixar modelo</a>
                     <details>
                       <summary>Todos os modelos</summary>
@@ -981,6 +981,8 @@
                       <label><input type="radio" name="csv-import-mode" value="merge" checked> Adicionar e atualizar por categoria e nome</label>
                       <label><input type="radio" name="csv-import-mode" value="replace"> Substituir todos os itens e categorias</label>
                     </div>
+                    <label id="import-hide-label" hidden><input type="checkbox" id="import-hide-new"> Importar novos itens como ocultos</label>
+                    <label id="import-photo-label" hidden><input type="checkbox" id="import-photos" checked> <span id="import-photo-hint"></span></label>
                     <p id="csv-summary-text" role="status"></p>
                     <div id="csv-errors-list" role="alert"></div>
                     <ul id="import-items"></ul>
@@ -1006,6 +1008,9 @@
                   <span class="tooltip">Adicionar item</span>
                 </button>
                 <div id="toolbar-add-item-menu" class="dropdown-menu toolbar-dropdown-menu" hidden role="menu" aria-label="Tipo de item">
+                  <button type="button" role="menuitem" id="toolbar-import" class="dropdown-item toolbar-mode-option" aria-haspopup="dialog">
+                    <strong>Importar itens</strong><span>Trazer produtos ou serviços em lote</span>
+                  </button>
                   <button type="button" role="menuitem" class="dropdown-item toolbar-mode-option" data-price-mode="fixed">
                     <span class="toolbar-mode-row">
                       <svg width="18" height="18" class="toolbar-mode-icon" aria-hidden="true"><use href="#icon-tag"/></svg>

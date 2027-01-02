@@ -2,7 +2,8 @@ import { readIfoodPage, deviceForGuide, pageInstructions } from './ifood-page.mj
 import { normalizeDeliveryPlatformUrl } from '../assets/delivery.mjs';
 import { readDeliveryPlatformEntry, writeDeliveryPlatformEntry } from './integrations-panel.mjs';
 import { applyAssistedImportToDraft, buildAssistedImportDiff, parseAssistedCatalogInput } from './assisted-catalog-import.mjs';
-import { applyCSVToCatalog, parseImportCatalogCSV, validateCatalogLimits } from './csv-catalog.js';
+import { storeCatalogPhotos } from './catalog-photos.mjs';
+import { normalizeKey, applyCSVToCatalog, parseImportCatalogCSV, validateCatalogLimits } from './csv-catalog.js';
 
 export function parseIfoodStore(value) {
   const normalized = normalizeDeliveryPlatformUrl('ifood', value);
@@ -35,7 +36,7 @@ export function previewIfoodItems(content, text) {
   return { candidate, count, entries: diff.entries, errors: parsed.errors.map(error => error.message) };
 }
 
-export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnline, fetchMenu, authorize }) {
+export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnline, uploadPhoto, fetchMenu, authorize }) {
   if (!dialog) return;
   const field = id => dialog.querySelector('#' + id);
   const source = field('import-source');
@@ -50,9 +51,22 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
   let raw = '';
   let version = 0;
   let candidate;
+  const hideNew = field('import-hide-new');
+  const photos = field('import-photos');
+  const cache = new Map();
+  let pending = [], controller;
+  function busy(value) {
+    for (const control of [source, hideNew, photos, confirm, ...dialog.querySelectorAll('#csv-modes input')]) control.disabled = value;
+    apply.disabled = value;
+  }
 
   function clearPreview() {
     version++;
+    controller?.abort();
+    cache.clear();
+    busy(false);
+    photos.checked = true;
+    hideNew.checked = false;
     candidate = null;
     raw = '';
     apply.hidden = true;
@@ -257,7 +271,10 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
   function review() {
     const content = getContent();
     const replace = source.value === 'csv' && !merge.checked;
-    let count, errors, rows;
+    let count, errors, rows, duplicates = 0;
+    pending = [];
+    field('import-hide-label').hidden = assisted();
+    field('import-photo-label').hidden = true;
     if (assisted()) {
       const result = previewIfoodItems(content, raw);
       candidate = result.candidate;
@@ -266,7 +283,23 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
       rows = result.entries.map(row => [row.statusLabel, row.categoryName, row.name, row.after?.priceCents]);
     } else {
       const result = parseImportCatalogCSV(raw, content.catalogType, content);
+      duplicates = result.summary.duplicates || 0;
+      const key = (cat, name) => JSON.stringify([normalizeKey(cat), normalizeKey(name)]);
+      const existing = new Set(content.categories.flatMap(cat => cat.items.map(item => key(cat.name, item.name))));
+      const links = new Map();
+      for (const row of result.validRows) {
+        const id = key(row.categoria, row.nome);
+        if (hideNew.checked && !existing.has(id)) row.active = false;
+        if (row.imageUrl) links.set(id, row.imageUrl);
+        if (!photos.checked) delete row.imageUrl;
+      }
+      field('import-photo-label').hidden = !links.size;
+      field('import-photo-hint').textContent = isOnline()
+        ? 'Copiar fotos para a biblioteca (' + links.size + ')'
+        : 'Usar links das fotos nesta prévia (' + links.size + '). Entre para salvar na biblioteca.';
       candidate = applyCSVToCatalog(content, result.validRows, replace ? 'replace' : 'merge');
+      if (photos.checked) pending = candidate.categories.flatMap(cat => cat.items.filter(item =>
+        item.imageUrl && links.get(key(cat.name, item.name)) === item.imageUrl));
       count = result.summary.addedItemsCount + result.summary.updatedItemsCount;
       errors = result.errors;
       rows = result.validRows.map(row => ['Linha ' + row.lineNum, row.categoria, row.nome, row.priceCents]);
@@ -275,7 +308,7 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
     if (!limits.ok) errors.push(limits.message);
     if (!count && !errors.length) errors.push('Nenhuma alteração para aplicar.');
     field('import-replace-warning').hidden = !replace;
-    field('csv-summary-text').textContent = count + ' itens para aplicar · ' + limits.activeCount + ' ativos no resultado';
+    field('csv-summary-text').textContent = count + ' itens para aplicar · ' + limits.activeCount + ' ativos no resultado' + (duplicates ? ' · ' + duplicates + ' repetições ignoradas' : '');
     field('csv-errors-list').textContent = errors.join('\n');
     const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
     field('import-items').replaceChildren(...rows.map(([status, category, name, cents]) => {
@@ -333,10 +366,34 @@ export function bindImportGuide(dialog, { getContent, commit, activeLimit, isOnl
       notice.textContent = html() ? 'Selecione uma página salva ou TXT de até 25 MB.' : 'Não foi possível abrir o arquivo. Selecione uma exportação válida de até 1 MB.';
     }
   });
-  apply.addEventListener('click', () => {
+  hideNew.addEventListener('change', review);
+  photos.addEventListener('change', review);
+  apply.addEventListener('click', async () => {
     if (apply.disabled || !candidate) return;
     review();
-    if (!apply.disabled) commit(candidate, true);
+    if (apply.disabled) return;
+    if (!pending.length || !isOnline()) return commit(candidate, true);
+    const token = version;
+    const original = getContent();
+    const next = candidate;
+    controller = new AbortController();
+    const { signal } = controller;
+    busy(true);
+    try {
+      await storeCatalogPhotos(pending, (url, id) => uploadPhoto(url, id, signal), cache, (i, total) => {
+        if (!signal.aborted) field('csv-summary-text').textContent = 'Copiando foto ' + i + ' de ' + total + '…';
+      });
+      if (token !== version || !dialog.open || getContent() !== original) return;
+      const limits = validateCatalogLimits(next, activeLimit());
+      if (!limits.ok) throw new Error(limits.message);
+      commit(next, true);
+    } catch (error) {
+      if (token !== version) return;
+      review();
+      field('csv-errors-list').textContent = error.message + ' Tente novamente ou desmarque a opção de fotos.';
+    } finally {
+      if (token === version) busy(false);
+    }
   });
   dialog.addEventListener('close', () => {
     guideUrl = undefined;
