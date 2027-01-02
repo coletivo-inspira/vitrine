@@ -7,6 +7,9 @@ import {
   applyBulkVisibility,
   applyCategoryVisibility,
   computeRangeSelection,
+  createBulkActionBar,
+  createCatalogFilterToolbar,
+  createCategoryActionsMenu,
   filterCatalogCategories,
   hasActiveCatalogFilters,
   itemHasPhoto,
@@ -122,4 +125,166 @@ test('applyBulkMoveCategory move itens preservando ordem e applyBulkDelete remov
   assert.equal(delRes.deletedCount, 2);
   assert.deepEqual(categories[0].items.map((i) => i.id), []);
   assert.deepEqual(categories[2].items.map((i) => i.id), ['i1', 'i4']);
+});
+
+test('casos de borda em lote: destino inexistente, seleção vazia e categoria sem lista de itens', () => {
+  const categories = sampleCategories();
+  categories.push({ id: 'cat-sem-items', name: 'Sem array' });
+
+  const missingTarget = applyBulkMoveCategory(categories, new Set(['i1']), 'inexistente');
+  assert.equal(missingTarget.movedCount, 0);
+  assert.equal(missingTarget.targetCategory, null);
+
+  const sameTarget = applyBulkMoveCategory(categories, new Set(['i1', 'i2']), 'cat-1');
+  assert.equal(sameTarget.movedCount, 0);
+  assert.deepEqual(categories[0].items.map((i) => i.id), ['i1', 'i2', 'i3']);
+
+  const moveIntoMissingArray = applyBulkMoveCategory(categories, new Set(['i4']), 'cat-sem-items');
+  assert.equal(moveIntoMissingArray.movedCount, 1);
+  assert.deepEqual(categories[3].items.map((i) => i.id), ['i4']);
+
+  assert.equal(applyBulkVisibility(categories, new Set(), 'hidden').changedCount, 0);
+  assert.equal(applyCategoryVisibility(null, 'hidden').changedCount, 0);
+  assert.equal(applyBulkDelete(categories, new Set(['nao-existe'])).deletedCount, 0);
+});
+
+function createFakeDoc() {
+  class FakeElement {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.className = '';
+      this.id = '';
+      this.type = '';
+      this.textContent = '';
+      this.innerHTML = '';
+      this.title = '';
+      this.hidden = false;
+      this.disabled = false;
+      this.dataset = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.listeners = new Map();
+      this.parentNode = null;
+      this.options = [];
+      this.selectedIndex = 0;
+      this.value = '';
+    }
+    setAttribute(k, v) { this.attributes.set(k, String(v)); }
+    getAttribute(k) { return this.attributes.get(k) ?? null; }
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) { nodes.forEach((n) => this.appendChild(n)); }
+    add(option) {
+      this.options.push(option);
+      this.appendChild(option);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatchClick(event = {}) {
+      let stopped = false;
+      const evt = {
+        ...event,
+        target: this,
+        stopPropagation() { stopped = true; }
+      };
+      let node = this;
+      while (node && !stopped) {
+        for (const fn of node.listeners.get('click') || []) fn(evt);
+        node = node.parentNode;
+      }
+      return { stopped };
+    }
+    dispatchChange(value) {
+      this.value = value;
+      for (const fn of this.listeners.get('change') || []) fn({ target: this });
+    }
+  }
+  return {
+    createElement: (tag) => new FakeElement(tag),
+    FakeOption: class FakeOption extends FakeElement {
+      constructor(text, value) {
+        super('option');
+        this.text = text;
+        this.textContent = text;
+        this.value = value;
+      }
+    }
+  };
+}
+
+test('createCategoryActionsMenu configura ARIA, desabilita ações sem itens e propaga clique ao menu', () => {
+  const doc = createFakeDoc();
+  let menuClicks = 0;
+  let duplicateCalls = 0;
+
+  const emptyCat = createCategoryActionsMenu({
+    doc,
+    category: { id: 'cat-vazia', name: 'Vazia' },
+    hasItems: false,
+    bindMenu: (_trigger, menu) => {
+      menu.addEventListener('click', () => { menuClicks += 1; });
+    },
+    onDuplicate: () => { duplicateCalls += 1; }
+  });
+
+  assert.equal(emptyCat.trigger.getAttribute('aria-controls'), 'cat-menu-cat-vazia');
+  assert.equal(emptyCat.menu.getAttribute('role'), 'menu');
+  assert.equal(emptyCat.menu.hidden, true);
+  const items = emptyCat.menu.children.filter((el) => el.getAttribute('role') === 'menuitem');
+  assert.equal(items.length, 5);
+  assert.equal(items[0].disabled, true);
+  assert.equal(items[1].disabled, true);
+  assert.equal(items[2].disabled, true);
+  assert.equal(emptyCat.duplicateBtn.disabled, false);
+  assert.equal(emptyCat.deleteBtn.disabled, false);
+
+  const clickInfo = emptyCat.duplicateBtn.dispatchClick();
+  assert.equal(duplicateCalls, 1);
+  assert.equal(clickInfo.stopped, false);
+  assert.equal(menuClicks, 1);
+});
+
+test('createCatalogFilterToolbar e createBulkActionBar expõem rótulos acessíveis e ações corretas', () => {
+  const doc = createFakeDoc();
+  const prevOption = globalThis.Option;
+  globalThis.Option = doc.FakeOption;
+  try {
+    const toolbar = createCatalogFilterToolbar({
+      doc,
+      filters: { visibility: 'hidden', photo: 'all', availability: 'all' },
+      selectionMode: true,
+      selectedIds: new Set(['i1']),
+      visibleItemIds: ['i1', 'i4'],
+      totalItems: 4
+    });
+    const topBtns = toolbar.children[0].children;
+    assert.equal(topBtns[0].getAttribute('aria-pressed'), 'true');
+    assert.equal(topBtns[1].textContent, 'Selecionar todos os filtrados (2)');
+    assert.equal(topBtns[2].textContent, 'Limpar filtros');
+
+    const moved = [];
+    const bar = createBulkActionBar({
+      doc,
+      selectedCount: 1,
+      categories: [
+        { id: 'c1', name: 'Pizzas' },
+        { id: 'c2', name: 'Bebidas' }
+      ],
+      onMoveToCategory: (targetId) => moved.push(targetId)
+    });
+    assert.equal(bar.getAttribute('role'), 'region');
+    assert.equal(bar.children[0].children[0].textContent, '1 item selecionado');
+    const moveSelect = bar.children[1].children.find((el) => el.tagName === 'SELECT');
+    assert.ok(moveSelect);
+    moveSelect.dispatchChange('c2');
+    assert.deepEqual(moved, ['c2']);
+    assert.equal(moveSelect.selectedIndex, 0);
+  } finally {
+    globalThis.Option = prevOption;
+  }
 });

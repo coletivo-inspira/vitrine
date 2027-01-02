@@ -330,8 +330,7 @@ export function createCategoryActionsMenu({
     if (action) itemBtn.dataset.categoryAction = action;
     itemBtn.disabled = disabled;
     itemBtn.textContent = text;
-    itemBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
+    itemBtn.addEventListener('click', () => {
       onClick?.(itemBtn);
     });
     menu.appendChild(itemBtn);

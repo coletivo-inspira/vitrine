@@ -1632,6 +1632,8 @@ function isCatalogDragDisabled() {
 
 function commitCatalogBatchMutation(mutator, buildMessage) {
   if (!currentDraft?.content?.categories) return;
+  const targetSite = currentSite;
+  const targetDraft = currentDraft;
   const previousCategories = structuredClone(currentDraft.content.categories);
   const result = mutator(currentDraft.content.categories);
   const count = result?.changedCount ?? result?.movedCount ?? result?.deletedCount ?? 0;
@@ -1647,7 +1649,7 @@ function commitCatalogBatchMutation(mutator, buildMessage) {
     showFeedback(message, 'success', {
       actionLabel: 'Desfazer',
       onAction: () => {
-        if (!currentDraft?.content) return;
+        if (currentSite !== targetSite || currentDraft !== targetDraft || !currentDraft?.content) return;
         currentDraft.content.categories = previousCategories;
         activeEditingItemId = null;
         renderItems();
@@ -1742,7 +1744,10 @@ function createCategorySection(category, catIndex, total, { dragDisabled = false
   });
   titleInput.addEventListener('input', () => {
     category.name = titleInput.value;
-    const jumpOption = itemsContainer.querySelector(`.category-jump option[value="${category.id}"]`);
+    const jumpSelect = itemsContainer.querySelector('.category-jump');
+    const jumpOption = jumpSelect
+      ? Array.from(jumpSelect.options).find((opt) => opt.value === category.id)
+      : null;
     if (jumpOption) jumpOption.text = category.name || 'Categoria ' + (catIndex + 1);
     updateDraftAndPreview();
   });
@@ -1808,12 +1813,12 @@ function createCategorySection(category, catIndex, total, { dragDisabled = false
       renderItems();
     },
     onDuplicate: () => duplicateCategory(catIndex),
-    onDelete: (triggerBtn) => {
+    onDelete: () => {
       if (category.items && category.items.length > 0) {
         confirmDestructiveAction({
           title: 'Excluir categoria',
           message: `Deseja excluir a categoria "${category.name || 'sem nome'}" e seus ${category.items.length} itens?`,
-          triggerEl: triggerBtn || categoryMenu.trigger,
+          triggerEl: categoryMenu.trigger,
           onConfirm: () => deleteCategory(catIndex)
         });
         return;
