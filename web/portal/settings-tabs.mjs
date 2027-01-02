@@ -7,6 +7,11 @@ export function createSettingsTabs(root, navigate) {
     panel: root.ownerDocument.getElementById(tab.getAttribute('aria-controls'))
   }));
   let active;
+  const initialized = new WeakSet();
+  const desktop = matchMedia('(min-width: 960px)');
+  const orient = () => list.setAttribute('aria-orientation', desktop.matches ? 'vertical' : 'horizontal');
+  orient();
+  desktop.addEventListener('change', orient);
   function updateScrollHint() {
     list.classList.toggle('has-more', list.scrollWidth - list.clientWidth - list.scrollLeft > 1);
   }
@@ -25,10 +30,10 @@ export function createSettingsTabs(root, navigate) {
       entry.panel.hidden = !selected;
       entry.tab.tabIndex = selected ? 0 : -1;
       entry.tab.setAttribute('aria-selected', String(selected));
-      if (selected) {
-        for (const section of entry.panel.children) {
-          if (!section.hidden && section.id !== 'publication-history') section.open = true;
-        }
+      if (selected && !initialized.has(entry.panel)) {
+        const first = entry.panel.querySelector(':scope > details.config-section:not([hidden]):not(#publication-history)');
+        if (first && !entry.panel.querySelector(':scope > details[open]:not([hidden])')) first.open = true;
+        initialized.add(entry.panel);
       }
     }
     if (active && list.scrollWidth > list.clientWidth) {
@@ -42,19 +47,14 @@ export function createSettingsTabs(root, navigate) {
     const tab = event.target.closest('[role="tab"]');
     if (tab && tab !== active?.tab) navigate(tab.dataset.topic);
   });
-  root.addEventListener('click', event => {
-    const summary = event.target.closest('.settings-panel > details.config-section:not(#publication-history) > summary');
-    if (summary && !event.target.closest('button, a, input, select, textarea')) {
-      event.preventDefault();
-    }
-  });
+
   list.addEventListener('keydown', event => {
     const tabs = entries.map(entry => entry.tab).filter(tab => !tab.hidden);
     const index = tabs.indexOf(event.target);
     if (index < 0) return;
     const next = {
-      ArrowLeft: (index + tabs.length - 1) % tabs.length,
-      ArrowRight: (index + 1) % tabs.length,
+      [desktop.matches ? 'ArrowUp' : 'ArrowLeft']: (index + tabs.length - 1) % tabs.length,
+      [desktop.matches ? 'ArrowDown' : 'ArrowRight']: (index + 1) % tabs.length,
       Home: 0,
       End: tabs.length - 1
     }[event.key];

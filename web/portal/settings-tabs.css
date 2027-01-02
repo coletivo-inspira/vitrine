@@ -8,16 +8,20 @@
 }
 
 .settings-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex: none;
   scroll-snap-align: center;
   min-height: 44px;
   padding: 8px 11px;
-  border: 1.5px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--paper);
   color: var(--ink);
   font: inherit;
   font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -53,15 +57,97 @@
   min-height: 44px;
 }
 
-.settings-panel > details.config-section:not(#publication-history) > summary {
-  list-style: none;
-  cursor: default;
-}
 
-.settings-panel > details.config-section:not(#publication-history) > summary::-webkit-details-marker {
-  display: none;
+#panel-config { gap: 16px; }
+.settings-tabs svg { flex: none; color: var(--ink-soft); }
+.settings-tabs [aria-selected=true] svg { color: var(--orange); }
+.settings-panel > .config-section {
+  min-width: 0;
+  scroll-margin-top: 224px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--white);
+  box-shadow: none;
 }
-
-.settings-panel > details.config-section:not(#publication-history) > summary::after {
-  display: none;
+#panel-config .config-summary { padding: 18px 20px; border-radius: 19px; }
+#panel-config .config-summary:hover { background: var(--paper); }
+#panel-config .config-summary-text { white-space: normal; overflow-wrap: anywhere; }
+#panel-config .config-section[open] > summary::after { border-color: var(--orange); }
+#panel-config :is(fieldset, .form-group, .config-body) { min-width: 0; }
+#panel-config :is(.item-input, .select-styled) {
+  background-color: var(--paper);
+  border-radius: 12px;
+  min-height: 46px;
+  max-width: 100%;
+  font-size: 16px;
+}
+#panel-config .checkbox-group-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); gap: 8px; }
+#panel-config .checkbox-label-styled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-direction: row-reverse;
+  gap: 14px;
+  min-height: 52px;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+}
+#panel-config .checkbox-label-styled:has(:disabled) { cursor: default; }
+@media (forced-colors: none) {
+  #panel-config .checkbox-label-styled input[type=checkbox] {
+    appearance: none;
+    flex: none;
+    margin: 0;
+    width: 44px;
+    height: 26px;
+    padding: 3px;
+    border: none;
+    border-radius: 20px;
+    background: var(--ink-soft);
+    cursor: inherit;
+  }
+  #panel-config .checkbox-label-styled input:checked { background: var(--orange); }
+  #panel-config .checkbox-label-styled input:disabled { opacity: .55; }
+  #panel-config .checkbox-label-styled input::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 20px;
+    background: var(--white);
+    border-radius: 50%;
+  }
+  #panel-config .checkbox-label-styled input:checked::before { transform: translateX(18px); }
+}
+#editor-section :is(summary, input, select, button, textarea):focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 2px;
+}
+@media (min-width: 960px) {
+  #panel-config {
+    display: grid;
+    grid-template-columns: 254px minmax(0,1fr);
+    align-items: start;
+    gap: 28px;
+    width: min(1080px,calc(100% - 64px));
+  }
+  .settings-tabs {
+    position: sticky;
+    top: 164px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+  }
+  .settings-tabs button { min-height: 50px; text-align: left; border-radius: 13px; background: transparent; }
+  .settings-tabs button[aria-selected=true] { background: var(--apricot); border-color: transparent; }
+}
+@media (max-width: 600px) {
+  #panel-config .config-summary, #panel-config .config-section > :not(summary) { padding: 16px; }
+  #panel-config .config-title { font-size: 17px; }
+  #panel-config .settings-panel { gap: 12px; }
 }
