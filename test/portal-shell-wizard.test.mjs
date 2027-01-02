@@ -231,7 +231,7 @@ test('PR (b) - App Shell and Wizard Flow Validation', async (t) => {
     assert.equal(span.textContent, 'Conectado como maria@exemplo.com');
 
     renderAccountEmailStatus(span, '', '');
-    assert.equal(span.textContent, 'Conta Google conectada');
+    assert.equal(span.textContent, 'Conta do Coletivo Inspira');
   });
 
   await t.test('7. Multi-select de interesses com busca, área digitada (outro:) e limite de 8 itens', () => {

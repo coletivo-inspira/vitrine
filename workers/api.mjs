@@ -613,6 +613,7 @@ export async function verifyJwtEs256(
       iss: payload.iss,
       aud: payload.aud
     };
+    if (Array.isArray(payload.app_metadata?.providers) && payload.app_metadata.providers.includes('custom:coletivo')) verified.coletivoLinked = true;
     if (typeof payload.email === 'string' && payload.email.trim()) {
       verified.email = payload.email.trim();
     }
@@ -686,6 +687,7 @@ export async function verifyJwtHs256(
       return null;
     }
     const verified = { id: userId };
+    if (Array.isArray(payload.app_metadata?.providers) && payload.app_metadata.providers.includes('custom:coletivo')) verified.coletivoLinked = true;
     if (typeof payload.email === 'string' && payload.email.trim()) {
       verified.email = payload.email.trim();
     }
@@ -1073,6 +1075,7 @@ async function resolveSessionUser(request, env, deps) {
   }
 
   const verified = await resolveJwtSession(token, env, deps);
+  if (env.COLETIVO_REQUIRED === 'true' && !verified?.coletivoLinked) return null;
   return normalizeVerifiedUser(verified, token);
 }
 
